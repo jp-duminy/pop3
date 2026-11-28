@@ -40,13 +40,19 @@ def read_line_list(line_path: Path) -> dict[str, float]:
 def read_continuum(continuum_path: Path) -> dict[str, np.ndarray]:
     """
     Reads an output .con file, returning a dict of wavelengths and the combined spectrum.
+
+    - wavelengths in angstrom
+    - combined in erg s^-1 AA^-1
+    - sed in erg s^-1
     """
-    table = pl.read_csv(continuum_path, separator="\t", has_header=False, skip_rows=1, columns=[0, 4])
+    table = pl.read_csv(continuum_path, separator="\t", has_header=False, skip_rows=1, columns=[0, 1, 4])
     wavelength_angstrom = table.to_series(0).to_numpy()
-    combined = table.to_series(1).to_numpy() / wavelength_angstrom
+    incident_sed = table.to_series(1).to_numpy()
+    combined = table.to_series(2).to_numpy() / wavelength_angstrom
 
     results = {
         "wavelength_angstrom": wavelength_angstrom,
+        "incident": incident_sed,
         "combined": combined,
     }
 

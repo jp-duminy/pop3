@@ -33,7 +33,7 @@ cloudy:
     plot_dir: ~/mphys/plots/cloudy_plots
     output_dir: ~/mphys/data/cloudy_outputs/schaerer-40
     timeout_s: 3600.0
-    cleanup_run_dirs: false
+    cleanup_run_dirs: true
     store_overview: true
     store_continuum: true
     store_lines: true

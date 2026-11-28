@@ -82,6 +82,20 @@ class OutputCatalogue:
         """
         return Path(self._metadata["snap_path"])
 
+    @property
+    def sed_type(self) -> str:
+        """
+        The SED which was requested for this run.
+        """
+        return self._metadata["sed_type"]
+
+    @property
+    def sed(self) -> np.ndarray:
+        """
+        The SED in erg s^-1 (nu L_nu)
+        """
+        return self._file["cloudy_data"]["con"]["sed"][:]
+
     @cached_property
     def _ovr_starts(self) -> np.ndarray:
         """
@@ -349,6 +363,9 @@ def write_result(out: h5py.File, result: CloudyResult) -> None:
             wavelengths = result.continuum["wavelength_angstrom"]
             con.create_dataset("wavelength_angstrom", data=wavelengths)
             con.create_dataset("combined", shape=(n_rays, len(wavelengths)), fillvalue=np.nan, dtype=np.float64)
+
+        if "sed" not in con:
+            con.create_dataset("sed", data=result.continuum["incident"])
 
         con["combined"][result.run_id] = result.continuum["combined"]
 
