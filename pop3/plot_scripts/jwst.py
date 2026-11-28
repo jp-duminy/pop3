@@ -19,3 +19,11 @@ def get_nircam_limits(redshift: float, unit: str = "AA") -> tuple[float, float]:
     limits = tuple((wavelength / (1.0 + redshift)).to(unit).value for wavelength in [nircam_lo, nircam_hi])
 
     return limits
+
+
+IONISING_BANDS = {
+    "LW": (11.2 * u.eV).to("AA", equivalencies=u.spectral()).value,
+    "H": (13.6 * u.eV).to("AA", equivalencies=u.spectral()).value,
+    "HeI": (24.6 * u.eV).to("AA", equivalencies=u.spectral()).value,
+    "HeII": (54.4 * u.eV).to("AA", equivalencies=u.spectral()).value,
+}
