@@ -139,7 +139,9 @@ def build_star_cmds(config: CloudyConfig, redshift: float, sed_cmd: RadSource) -
     cmds: list[CloudyCommand] = []
     cmds.append(Background(redshift=redshift, use_cosmic_rays=physics.use_cosmic_rays))
     cmds.append(SetDensityTolerance(relative_tolerance=physics.density_tolerance))
-    cmds.append(StopTemperature(temperature=config.physics.stop_temperature, off=config.physics.no_stop_temperature))
+    cmds.append(
+        StopTemperature(linear_temperature=config.physics.stop_temperature, off=config.physics.no_stop_temperature)
+    )
     cmds.append(ZoneLimit(n_zones=config.physics.max_zones))
 
     if physics.iterate_to_convergence and physics.n_iterations is None:

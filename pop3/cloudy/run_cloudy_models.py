@@ -141,7 +141,6 @@ class ModelInput(NamedTuple):
     - `ray` object
     - yields dict
     - star_cmds
-    - sed_path
     - run ID
     """
 

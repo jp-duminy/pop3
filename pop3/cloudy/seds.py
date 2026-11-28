@@ -33,8 +33,8 @@ from .commands import Blackbody, LuminositySolar, QHydrogen, RadSource, TableSED
 
 # name, what to normalise by, log value
 NORMALISATIONS: dict[str, QHydrogen | LuminositySolar] = {
-    "BLACKBODY": QHydrogen(np.log10(2.469e49)),
-    "SCHAERER-ENZO": QHydrogen(np.log10(2.469e49)),
+    "BLACKBODY": QHydrogen(np.log10(2.469e49)),  # schaerer table
+    "SCHAERER-ENZO": QHydrogen(np.log10(2.469e49)),  # schaerer table
     "LARKIN-40": LuminositySolar(5.480),
     "LARKIN-260": LuminositySolar(6.764),
 }
@@ -75,12 +75,13 @@ def get_sed_command(config: CloudyConfig, star_age_myr: float) -> RadSource:
     selected_sed = config.physics.sed_type
 
     if selected_sed == "BLACKBODY":
-        return RadSource(shape=Blackbody(log_temperature=4.9), normalisation=NORMALISATIONS[selected_sed]), None
+        return RadSource(shape=Blackbody(log_temperature=4.9), normalisation=NORMALISATIONS[selected_sed])
 
     if selected_sed == "SCHAERER-40":
         matched_age, track = match_schaerer_age(star_age_myr=star_age_myr, tracks=SCHAERER_40)
+        logger.info(f"Age of Schaerer SED: {matched_age:.3f} Myr")
         sed_path = config.misc.sed_dir / selected_sed / schaerer_sed_filename(matched_age)
-        norm = LuminositySolar(log_luminosity=track.log_L_sun)
+        norm = LuminositySolar(log_L_sun=track.log_L_sun)
     else:
         sed_path = config.misc.sed_dir / f"{selected_sed}.sed"
         norm = NORMALISATIONS[selected_sed]
