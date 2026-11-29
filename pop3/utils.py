@@ -217,6 +217,7 @@ class CloudyMiscConfig:
     store_overview: bool = True
     store_continuum: bool = True
     store_lines: bool = True
+    store_rays: bool = True
 
 
 @dataclass(frozen=True, slots=True)

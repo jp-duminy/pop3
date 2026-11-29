@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
     from ..utils import CloudyConfig
     from .cloudy_model import CloudyResult
+    from .run_cloudy_models import ModelInput
 
 
 import subprocess
@@ -22,6 +23,8 @@ import h5py
 import healpy as hp
 import numpy as np
 import polars as pl
+
+from .ray_extraction import UNITS, RayHomogeneous
 
 
 class OutputCatalogue:
@@ -321,9 +324,12 @@ def create_output_file(
         cloudy = out.create_group("cloudy_data")
         cloudy.create_dataset("success", shape=n_rays, dtype=np.bool_)
         ray_group = out.create_group("ray_data")
-        ray_group.create_dataset(
-            "z_col_avg", shape=n_rays, fillvalue=np.nan, dtype=np.float64
-        )  # putting angle brackets here caused trouble
+
+        if config.misc.store_rays:
+            for name in ["z_col_avg", "r0"]:  # writing <z> caused trouble
+                ray_group.create_dataset(name, shape=n_rays, fillvalue=np.nan, dtype=np.float64)
+            for name in ["starts", "lengths"]:
+                ray_group.create_dataset(name, shape=n_rays, fillvalue=0, dtype=np.int32)
 
         if config.misc.store_overview:
             ovr = cloudy.create_group("ovr")
@@ -399,6 +405,41 @@ def write_result(out: h5py.File, result: CloudyResult) -> None:
             lin.create_dataset("values", dtype=np.float64, shape=(n_rays, len(result.lines)), fillvalue=np.nan)
 
         lin["values"][result.run_id] = np.fromiter(result.lines.values(), dtype=np.float64)
+
+
+def write_ray(out: h5py.File, model_input: ModelInput) -> None:
+    """
+    Writes the `yt` ray data into the HDF5 file (doesn't do the whole per-element metallicity scaling thing).
+    """
+    ray = model_input.ray
+    run_id = model_input.run_ID
+    ray_group = out["ray_data"]
+    ray_group["z_col_avg"][run_id] = ray.z_col_avg
+
+    # TODO: if we ever care about homogeneous rays again, change this
+    if isinstance(ray, RayHomogeneous):
+        return
+
+    ray_group["r0"][run_id] = ray.r0
+    columns: dict[str, np.ndarray] = {
+        "temperature": ray.temperature,
+        "metallicity": ray.metallicity,
+        "h_density": ray.h_density,
+        "depth": ray.depth,
+    }
+
+    # same idea as the .ovr file writing
+    for column_name, values in columns.items():
+        if column_name not in ray_group:
+            dataset = ray_group.create_dataset(column_name, shape=(0,), maxshape=(None,), dtype=np.float64, chunks=True)
+            dataset.attrs["unit"] = UNITS[column_name]  # just in case
+        dataset = ray_group[column_name]
+        old_size = dataset.shape[0]
+        dataset.resize((old_size + values.size,))
+        dataset[old_size:] = values
+
+    ray_group["starts"][run_id] = old_size
+    ray_group["lengths"][run_id] = values.size
 
 
 # NOTE: copied over from octavius

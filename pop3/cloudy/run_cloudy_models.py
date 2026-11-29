@@ -36,7 +36,7 @@ from ..utils import (
 )
 from .cloudy_model import CloudyModel, CloudyResult
 from .commands import SaveCmd
-from .data_storage import create_output_file, write_result
+from .data_storage import create_output_file, write_ray, write_result
 from .parsers import read_nomoto_table
 from .ray_extraction import RayArrays, RayHomogeneous, create_cloudy_tasks
 from .rays_to_commands import build_cloudy_cmds, build_star_cmds
@@ -110,9 +110,8 @@ def run_stardust(
         # workers grab rays as rank 0 delivers them (create_cloudy_tasks() delivers an iterator)
         futures: set[Future[CloudyResult]] = set()
         for model_input in model_inputs:
-            out["ray_data"]["z_col_avg"][model_input.run_ID] = (
-                model_input.ray.z_col_avg
-            )  # store the <Z>_col in the HDF5 file
+            if config.misc.store_rays:
+                write_ray(out, model_input=model_input)
             futures.add(executor.submit(run_ray, model_input, config))
 
         for future in as_completed(futures):
