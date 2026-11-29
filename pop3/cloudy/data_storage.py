@@ -247,10 +247,10 @@ class OutputCatalogue:
         """
         Reads all models' .lin files back from the HDF5 catalogue. Returns:
 
-        `pl.DataFrame`, sorted by contiguous run ID, where each row contains a model's line ratios as
+        `pl.DataFrame`, sorted by contiguous run ID, where each row contains a model's line intensities as
         columns.
 
-        Units: normalised intensity relative to H beta.
+        Units: luminosity in erg s**-1
         """
         lin_group: h5py.Group = self._file["cloudy_data"]["lin"]
         labels = lin_group["labels"].asstr()[:]

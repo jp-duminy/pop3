@@ -83,6 +83,27 @@ def air_to_vacuum(wavelengths_air: np.ndarray) -> np.ndarray:
     return wavelengths_vacuum
 
 
+def compute_equivalent_width(
+    line_luminosities: np.ndarray,
+    continuum: np.ndarray,
+    wavelengths: np.ndarray,
+    line: Line,
+) -> np.ndarray:
+    """
+    Computes equivalent widths of various `line_luminosities` values relative to a background continuum. Per
+    hazy1 16.68.1 this is always in vacuum, so we use that. Returns:
+
+    - EWs corresponding to `line_luminosities`
+    """
+    con_idx = np.argmin(
+        np.abs(wavelengths - line.vacuum_wavelength)
+    )  # there are ~9,500 points in a .con file so argmin should suffice
+    continuum_at_line = continuum[:, con_idx]
+    ew = line_luminosities / continuum_at_line
+
+    return ew
+
+
 def parse_line_args() -> argparse.Namespace:
     """
     Parses the wavelengths

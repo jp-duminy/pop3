@@ -400,8 +400,7 @@ class SaveCmd(CloudyCommand):
         if self.continuum:
             commands.append(f'save continuum last units Angstroms "{self.run_id}.con"')
         if self.linelist is not None:
-            commands.append("print line vacuum")
-            commands.append(f'save line list last "{self.run_id}.lin" "{self.linelist.name}"')
+            commands.append(f'save line list absolute last "{self.run_id}.lin" "{self.linelist.name}"')
 
         return "\n".join(commands)
 
