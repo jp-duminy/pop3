@@ -11,11 +11,17 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from ..cloudy.lines import Line
+    from ..utils import Pop3Config
+
 import polars as pl
 from matplotlib import pyplot as plt
 
 from pop3 import OutputCatalogue
 
+from ..cloudy.data_storage import get_output_filename
+from ..cloudy.lines import LineList, compute_equivalent_width
+from ..cloudy.run_cloudy_models import get_star
 from ..utils import instantiate_console, load_config
 
 HEII_LABEL = r"$HeII 1640 / H\beta$"
@@ -30,6 +36,16 @@ NAKAJIMA_COLOURS: dict[str, str] = {
     "PopIII_sal1-500": "tab:green",
     "PopIII_sal50-500": "tab:orange",
 }
+
+CIV_CIII = pl.col(LineList.CIV_1549.cloudy_label) + pl.col(LineList.CIII_1909.cloudy_label)
+HEII = pl.col(LineList.HeII_1640.cloudy_label)
+HBETA = pl.col(LineList.H_beta.cloudy_label)
+
+NAKAJIMA_LINES: list[pl.Expr] = [
+    (CIV_CIII / HBETA).alias("civ_ciii_hbeta"),
+    (CIV_CIII / HEII).alias("civ_ciii_heii"),
+    (HEII / HBETA).alias("heii_hbeta"),
+]
 
 
 def read_nakajima_table(nakajima_path: Path) -> pl.DataFrame:
@@ -83,6 +99,52 @@ def draw_duminy(ax: Axes, lines: pl.DataFrame, x_label: str, y_label: str) -> No
     Draw the Duminy+2027 models on `ax`.
     """
     ax.scatter(lines[x_label], lines[y_label], marker="^", s=10, label="Us")
+
+
+def concatenate_catalogue_dataframes(config: Pop3Config, lines: list[Line]) -> pl.DataFrame:
+    """
+    Rereads snaps from the config and concatenates all the runs into a big df.
+    """
+    ledger = pl.read_parquet(config.stars.ledger_path)
+    frames: list[pl.DataFrame] = []
+
+    for star_name, ages in config.cloudy.star.targets.items():
+        for age in ages:
+            actual_age = get_star(ledger, star_name, age)[2]
+            fname = get_output_filename(config.cloudy, star=star_name, star_age_myr=age)
+
+            cat = OutputCatalogue(fname)
+            cat_lines = cat.read_lines()
+            continuum = cat.read_continuum()["combined_line_subtracted"].to_numpy()
+
+            ew_series = [
+                pl.Series(
+                    f"ew_{line.cloudy_label}",
+                    compute_equivalent_width(
+                        cat_lines[line.cloudy_label].to_numpy(),
+                        continuum,
+                        cat.continuum_wavelengths,
+                        line,
+                    ),
+                )
+                for line in lines
+            ]
+
+            z_col = cat.get_z_col(in_solar=True)[cat.successes]
+            catalogue_frame = cat_lines.with_columns(
+                pl.lit(star_name).alias("star"),
+                pl.lit(actual_age).alias("age_myr"),
+                pl.Series("zsun_col", z_col),
+                *ew_series,
+            )
+
+            cat.close()
+
+            frames.append(catalogue_frame)
+
+    all_cats = pl.concat(frames).with_columns(NAKAJIMA_LINES)
+
+    return all_cats
 
 
 def heii_against_ciii(catalogue_path: Path, nakajima: pl.DataFrame, output_path: Path | None = None) -> None:
