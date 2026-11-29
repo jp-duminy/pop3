@@ -42,19 +42,32 @@ def read_continuum(continuum_path: Path) -> dict[str, np.ndarray]:
     Reads an output .con file, returning a dict of wavelengths and the combined spectrum.
 
     - wavelengths in angstrom
-    - combined in erg s^-1 AA^-1
-    - sed in erg s^-1
+    - combined in erg s**-1 AA**-1
+    - incident in erg s**-1
+    - line-subtracted continuum in erg s**-1 AA**-1
     """
-    table = pl.read_csv(continuum_path, separator="\t", has_header=False, skip_rows=1, columns=[0, 1, 4])
-    wavelength_angstrom = table.to_series(0).to_numpy()
-    incident_sed = table.to_series(1).to_numpy()
-    combined = table.to_series(2).to_numpy() / wavelength_angstrom
+    column_names = ["wavelength_angstrom", "incident", "net_transmitted", "line_emission"]
 
-    results = {
-        "wavelength_angstrom": wavelength_angstrom,
-        "incident": incident_sed,
-        "combined": combined,
-    }
+    table = (
+        pl.read_csv(
+            continuum_path,
+            separator="\t",
+            has_header=False,
+            skip_rows=1,
+            columns=[0, 1, 4, 8],
+            new_columns=column_names,
+        )
+        .with_columns(
+            (pl.col("net_transmitted").truediv(pl.col("wavelength_angstrom"))).alias("combined"),
+            (pl.col("net_transmitted").sub(pl.col("line_emission")).truediv(pl.col("wavelength_angstrom"))).alias(
+                "combined_line_subtracted"
+            ),
+        )
+        .drop("net_transmitted", "line_emission")
+    )
+
+    # convert to dictionary so pl.series becomes ndarray
+    results = {name: series.to_numpy() for name, series in table.to_dict().items()}
 
     return results
 

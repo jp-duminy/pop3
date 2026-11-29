@@ -221,16 +221,18 @@ class OutputCatalogue:
 
         Access the `continuum_wavelengths` property for the corresponding wavelengths.
 
-        Combined is divided by wavelength.
+        `combined` is the net transmitted continuum per unit wavelength (erg s**-1 AA**-1). `combined_line_subtracted`
+        gives this with the outward line emission component removed for equivalent width calculations. Full info is in hazy1
+        section 16.42.8.
         """
         con_group: h5py.Group = self._file["cloudy_data"]["con"]
         n_rays = len(self)
-        n_wavelengths = con_group["combined"].shape[1]
 
-        combined = pl.Series("combined", con_group["combined"][:], dtype=pl.Array(pl.Float64, n_wavelengths))
+        continuum_names = ("combined", "combined_line_subtracted")
+        continuum_columns = [pl.Series(name, con_group[name][:]) for name in continuum_names]
         df = (
             pl.DataFrame({"run_id": np.arange(n_rays), "success": self.successes})
-            .with_columns(combined)
+            .with_columns(*continuum_columns)
             .filter(
                 pl.col("success") | pl.lit(not drop_failed)
             )  # unioning success with the literal bool input drops failed runs
@@ -377,11 +379,15 @@ def write_result(out: h5py.File, result: CloudyResult) -> None:
             wavelengths = result.continuum["wavelength_angstrom"]
             con.create_dataset("wavelength_angstrom", data=wavelengths)
             con.create_dataset("combined", shape=(n_rays, len(wavelengths)), fillvalue=np.nan, dtype=np.float64)
+            con.create_dataset(
+                "combined_line_subtracted", shape=(n_rays, len(wavelengths)), fillvalue=np.nan, dtype=np.float64
+            )
 
         if "sed" not in con:
             con.create_dataset("sed", data=result.continuum["incident"])
 
         con["combined"][result.run_id] = result.continuum["combined"]
+        con["combined_line_subtracted"][result.run_id] = result.continuum["combined_line_subtracted"]
 
     if result.lines is not None:
         lin = cloudy["lin"]
