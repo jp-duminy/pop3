@@ -31,6 +31,7 @@ FIELDS: dict[str, tuple[str, str]] = {
 UNITS: dict[str, str] = {
     "temperature": "K",
     "metallicity": "dimensionless",
+    "mass_density": "g*cm**-3",
     "h_density": "cm**-3",
     "hii_density": "cm**-3",
     "r0": "cm",
@@ -48,6 +49,7 @@ class RayHomogeneous:
     - h_density
     - r0 (face of first illuminated cell)
     - depth
+    - z_col: column-weighted metallicity
     """
 
     temperature: float
@@ -55,12 +57,13 @@ class RayHomogeneous:
     h_density: float
     r0: float
     depth: float
+    z_col_avg: float
 
 
 @dataclass(slots=True)
 class RayArrays:
     """
-    Container for the four primary quantities of interest coming out of the rays. All quantities
+    Container for the primary quantities of interest coming out of the rays. All quantities
     are in CGS units.
 
     - temperature
@@ -68,6 +71,7 @@ class RayArrays:
     - h_density
     - r0 (face of first illuminated cell)
     - depth (midpoints of ray cells)
+    - z_col: column-weighted metallicity
     """
 
     temperature: np.ndarray
@@ -75,6 +79,7 @@ class RayArrays:
     h_density: np.ndarray
     r0: np.ndarray
     depth: np.ndarray
+    z_col_avg: float
 
     def to_homogeneous(self, ray_dts: unyt_array, hii_density: unyt_array) -> RayHomogeneous:
         """
@@ -96,6 +101,7 @@ class RayArrays:
             **homogeneous_quantities,
             r0=self.r0,
             depth=max_depth,
+            z_col_avg=self.z_col_avg,
         )
 
         return homogeneous_ray
@@ -111,7 +117,7 @@ def create_cloudy_tasks(
     """
     Yields Cloudy tasks as an iterable so `mpi4py.futures` can have workers collect the tasks as they come in.
     """
-    ds = yt.load(snap_path)
+    ds: Dataset = yt.load(snap_path)
     add_metallicity3(ds=ds)
     centre = ds.arr(star_pos_unitary, "unitary")
     radius = ds.quan(ray_length_kpc, "kpc").to("unitary")
@@ -135,7 +141,7 @@ def extract_ray(
     ray: YTRay = ds.ray(centre, endpoint)
 
     # preload fields onto the container so the following methods easily access them
-    preload_fields = [*[field for field in FIELDS.values()]]
+    preload_fields = [*[field for field in FIELDS.values()], ("gas", "density")]
     if homogeneous:
         preload_fields.append(("gas", "H_p1_number_density"))
     ray.get_data(preload_fields)
@@ -153,14 +159,22 @@ def extract_ray(
         (ray_t + ray_dts / 2)[1:] * radius
     ) - r0  # the midpoint of each cell shifted so r0 is the origin
 
+    # all requested quantities along the ray (not all preloaded ones)
+    ray_arrays = {
+        name: ray[field][ray_sort][1:].to(UNITS[name]).d  # strip units
+        for name, field in FIELDS.items()
+    }
+    ray_mass_density = ray[("gas", "density")][ray_sort][1:].to(UNITS["mass_density"]).d
+
+    # metal column density
+    z_col = np.average(ray_arrays["metallicity"], weights=ray_mass_density * ray_dts[1:].d)
+
     arrays = RayArrays(
-        **{
-            name: ray[field][ray_sort][1:].to(UNITS[name]).d
-            for name, field in FIELDS.items()  # strip units
-        },  # an elegant unpack indeed
+        **ray_arrays,
         # these should come out in CGS but let's assure ourselves
         r0=r0.to(UNITS["r0"]).d,
         depth=midpoints.to(UNITS["depth"]).d,
+        z_col_avg=z_col,
     )
 
     if homogeneous:

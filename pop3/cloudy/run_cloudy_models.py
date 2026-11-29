@@ -7,6 +7,8 @@ Execution functions for running Cloudy models. Handles MPI, config, aftermaths, 
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
+    from concurrent.futures import Future
+
     from rich.console import Console
 
     from ..utils import CloudyConfig
@@ -104,8 +106,14 @@ def run_stardust(
         h5py.File(output_path, "r+") as out,  # NOT "w" mode
     ):
         task_id = progress.add_task("Running Cloudy Models", total=n_rays)
+
         # workers grab rays as rank 0 delivers them (create_cloudy_tasks() delivers an iterator)
-        futures = {executor.submit(run_ray, model_input, config) for model_input in model_inputs}
+        futures: set[Future[CloudyResult]] = set()
+        for model_input in model_inputs:
+            out["ray_data"]["z_col_avg"][model_input.run_ID] = (
+                model_input.ray.z_col_avg
+            )  # store the <Z>_col in the HDF5 file
+            futures.add(executor.submit(run_ray, model_input, config))
 
         for future in as_completed(futures):
             result = future.result()
@@ -127,7 +135,7 @@ def run_stardust(
     logger.info("All Cloudy Models Finished!")
     logger.info(f"{successes}/{n_rays} models succeeded.")
     if config.misc.cleanup_run_dirs:
-        _clean_model_dirs(output_dir=config.misc.output_dir, n_rays=n_rays)
+        clean_model_dirs(output_dir=config.misc.output_dir, n_rays=n_rays)
 
     detach_log_file(hand)  # call this so the next run (if looping) doesn't start writing into this file
 
@@ -235,7 +243,7 @@ def run_ray(
         return CloudyResult.err(run_id=model_input.run_ID, fail_reason=f"io: {error}")
 
 
-def _clean_model_dirs(output_dir: Path, n_rays: int) -> None:
+def clean_model_dirs(output_dir: Path, n_rays: int) -> None:
     """
     Goes into every directory which is number-only, cleans out their files, then unlinks
     the directory.

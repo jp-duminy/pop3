@@ -138,6 +138,16 @@ class OutputCatalogue:
         """
         return self._file["cloudy_data"]["success"][:]
 
+    def get_z_col(self, in_solar: bool = False) -> np.ndarray:
+        """
+        Array in run ID order of <Z>_col (column-weighted metallicity along the LOS). Flip the `in_solar` flag to get this
+        in solar units per the Enzo parameter file.
+        """
+        enzo_solar = 0.020410  # from grepping the DD file
+        denom = enzo_solar if in_solar else 1.0
+
+        return self._file["ray_data"]["z_col_avg"][:] / denom
+
     def read_single_overview(self, run_id: int, columns: list[str] | None = None) -> dict[str, np.ndarray] | None:
         """
         Reads a single model's .ovr file from the HDF5 catalogue. This is mainly for analysing a single ray in post.
@@ -308,6 +318,10 @@ def create_output_file(
 
         cloudy = out.create_group("cloudy_data")
         cloudy.create_dataset("success", shape=n_rays, dtype=np.bool_)
+        ray_group = out.create_group("ray_data")
+        ray_group.create_dataset(
+            "z_col_avg", shape=n_rays, fillvalue=np.nan, dtype=np.float64
+        )  # putting angle brackets here caused trouble
 
         if config.misc.store_overview:
             ovr = cloudy.create_group("ovr")
