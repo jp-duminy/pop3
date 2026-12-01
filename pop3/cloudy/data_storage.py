@@ -93,6 +93,13 @@ class OutputCatalogue:
         return self._metadata["sed_type"]
 
     @property
+    def cpu_times(self) -> np.ndarray:
+        """
+        Run-ID-ordered array of the Cloudy CPU execution times for the models.
+        """
+        return self._file["cloudy_data"]["cpu_time"][:]
+
+    @property
     def sed(self) -> np.ndarray:
         """
         The SED in erg s^-1 (nu L_nu)
@@ -127,6 +134,20 @@ class OutputCatalogue:
         return datasets
 
     @cached_property
+    def _ray_starts(self) -> np.ndarray:
+        """
+        Index array for the start of each run in the rays dataset.
+        """
+        return self._file["ray_data"]["arrays"]["starts"][:]
+
+    @cached_property
+    def _ray_lengths(self) -> np.ndarray:
+        """
+        Index array for the length of each run in the rays dataset.
+        """
+        return self._file["ray_data"]["arrays"]["lengths"][:]
+
+    @cached_property
     def continuum_wavelengths(self) -> np.ndarray:
         """
         The full wavelengths array for aligning to the continuum file outputs. This is handled separately because otherwise
@@ -149,7 +170,7 @@ class OutputCatalogue:
         enzo_solar = 0.020410  # from grepping the DD file
         denom = enzo_solar if in_solar else 1.0
 
-        return self._file["ray_data"]["z_col_avg"][:] / denom
+        return self._file["ray_data"]["scalars"]["z_col_avg"][:] / denom
 
     def read_single_overview(self, run_id: int, columns: list[str] | None = None) -> dict[str, np.ndarray] | None:
         """
@@ -269,6 +290,73 @@ class OutputCatalogue:
 
         return df
 
+    def read_single_ray(self, run_id: int, columns: list[str] | None = None) -> dict[str, np.ndarray | float] | None:
+        """
+        Gets the requested `columns` which come from the `yt` ray which was used to produce the model
+        at `run_id`.
+        """
+        ray_group = self._file["ray_data"]
+        start = self._ray_starts[run_id]
+        length = self._ray_lengths[run_id]
+
+        if length == 0:
+            return None
+
+        run_slice = slice(start, start + length)
+        exclude = {"starts", "lengths"}
+        per_ray = {
+            name: dataset[run_id]
+            for name, dataset in ray_group["scalars"].items()
+            if columns is None or name in columns
+        }
+        per_cell = {
+            name: dataset[run_slice]
+            for name, dataset in ray_group["arrays"].items()
+            if name not in exclude and (columns is None or name in columns)
+        }
+
+        datasets = per_ray | per_cell
+
+        return datasets
+
+    def read_rays(self, columns: list[str] | None = None, drop_failed: bool = True) -> pl.DataFrame:
+        """
+        Reads all models' ray data back from the HDF5 catalogue. Returns:
+
+        `pl.DataFrame`, sorted by contiguous run ID, where each row contains requested depth-ordered quantities from the `yt`
+        ray which was used to produce the Cloudy model for that run ID.
+        """
+        ray_group: h5py.Group = self._file["ray_data"]
+        exclude = {"starts", "lengths"}
+
+        # run IDs aren't contiguously-ordered since they get written as they come back
+        order = np.argsort(self._ray_starts)
+        run_ids = np.repeat(order, self._ray_lengths[order])
+        successes = self.successes[run_ids]
+
+        # these aren't very big so can do everything in-memory
+        # have handle the two cases separately as one is scalar and the other array
+        ray_arr_data = {
+            name: dataset[:]
+            for name, dataset in ray_group["arrays"].items()
+            if name not in exclude and (columns is None or name in columns)
+        }
+        ray_scalar_data = {
+            name: dataset[:][run_ids]
+            for name, dataset in ray_group["scalars"].items()
+            if columns is None or name in columns
+        }
+
+        df = (
+            pl.DataFrame({"run_id": run_ids, "success": successes, **ray_arr_data, **ray_scalar_data})
+            .filter(
+                pl.col("success") | pl.lit(not drop_failed)
+            )  # unioning success with the literal bool input drops failed runs
+            .sort("run_id", maintain_order=True)
+        )
+
+        return df
+
 
 def get_output_filename(config: CloudyConfig, star: str, star_age_myr: float) -> Path:
     """
@@ -323,14 +411,16 @@ def create_output_file(
 
         cloudy = out.create_group("cloudy_data")
         cloudy.create_dataset("success", shape=n_rays, dtype=np.bool_)
-        cloudy.create_dataset("cpu_time", shape=n_rays, dtype=np.float64)
+        cloudy.create_dataset("cpu_time", shape=n_rays, dtype=np.float64, fillvalue=np.nan)
         ray_group = out.create_group("ray_data")
+        ray_arr_group = ray_group.create_group("arrays")
+        ray_scalar_group = ray_group.create_group("scalars")
 
         if config.misc.store_rays:
             for name in ["z_col_avg", "r0"]:  # writing <z> caused trouble
-                ray_group.create_dataset(name, shape=n_rays, fillvalue=np.nan, dtype=np.float64)
+                ray_scalar_group.create_dataset(name, shape=n_rays, fillvalue=np.nan, dtype=np.float64)
             for name in ["starts", "lengths"]:
-                ray_group.create_dataset(name, shape=n_rays, fillvalue=0, dtype=np.int32)
+                ray_arr_group.create_dataset(name, shape=n_rays, fillvalue=0, dtype=np.int32)
 
         if config.misc.store_overview:
             ovr = cloudy.create_group("ovr")
@@ -414,15 +504,18 @@ def write_ray(out: h5py.File, model_input: ModelInput) -> None:
     Writes the `yt` ray data into the HDF5 file (doesn't do the whole per-element metallicity scaling thing).
     """
     ray = model_input.ray
+
     run_id = model_input.run_ID
-    ray_group = out["ray_data"]
-    ray_group["z_col_avg"][run_id] = ray.z_col_avg
+    ray_arr_group = out["ray_data"]["arrays"]
+    ray_scalar_group = out["ray_data"]["scalars"]
+
+    ray_scalar_group["z_col_avg"][run_id] = ray.z_col_avg
+    ray_scalar_group["r0"][run_id] = ray.r0
 
     # TODO: if we ever care about homogeneous rays again, change this
     if isinstance(ray, RayHomogeneous):
         return
 
-    ray_group["r0"][run_id] = ray.r0
     columns: dict[str, np.ndarray] = {
         "temperature": ray.temperature,
         "metallicity": ray.metallicity,
@@ -434,16 +527,18 @@ def write_ray(out: h5py.File, model_input: ModelInput) -> None:
 
     # same idea as the .ovr file writing
     for column_name, values in columns.items():
-        if column_name not in ray_group:
-            dataset = ray_group.create_dataset(column_name, shape=(0,), maxshape=(None,), dtype=np.float64, chunks=True)
+        if column_name not in ray_arr_group:
+            dataset = ray_arr_group.create_dataset(
+                column_name, shape=(0,), maxshape=(None,), dtype=np.float64, chunks=True
+            )
             dataset.attrs["unit"] = UNITS[column_name]  # just in case
-        dataset = ray_group[column_name]
+        dataset = ray_arr_group[column_name]
         old_size = dataset.shape[0]
         dataset.resize((old_size + values.size,))
         dataset[old_size:] = values
 
-    ray_group["starts"][run_id] = old_size
-    ray_group["lengths"][run_id] = values.size
+    ray_arr_group["starts"][run_id] = old_size
+    ray_arr_group["lengths"][run_id] = values.size
 
 
 # NOTE: copied over from octavius
