@@ -15,7 +15,8 @@ if TYPE_CHECKING:
     from .commands import CloudyCommand
 
 import subprocess
-from concurrent.futures import as_completed
+from concurrent.futures import FIRST_COMPLETED, wait
+from itertools import islice
 from pathlib import Path
 
 import h5py
@@ -62,6 +63,19 @@ def run_stardust(
     - the output path
     - the number of successes
     """
+
+    # preamble: set up logs, files, find the star
+    def submit(model_input: ModelInput) -> Future[CloudyResult]:
+        """
+        Helper function to submit to the executor and also write the ray to the HDF5 depending on the config.
+        """
+        if config.misc.store_rays:
+            write_ray(out, model_input=model_input)
+
+        logger.debug(f"Submitting model {model_input.run_ID}")
+
+        return executor.submit(run_ray, model_input, config)
+
     ytcfg["yt", "suppress_stream_logging"] = True  # stop the progress bars clashing
     star_pos, redshift, actual_age, snapshot = get_star(ledger=ledger, star_name=star_name, star_age_myr=star_age_myr)
     snap_path: Path = config.misc.snap_dir / snapshot / snapshot
@@ -75,13 +89,15 @@ def run_stardust(
     # NOTE: from this point onwards logs go to the .log file
     hand = attach_log_file(log_output_path)
 
-    sed_cmd = get_sed_command(config=config, star_age_myr=actual_age)
-
     logger.debug("Preparing common star commands.")
+    sed_cmd = get_sed_command(config=config, star_age_myr=actual_age)
     star_cmds = build_star_cmds(config=config, redshift=redshift, sed_cmd=sed_cmd)
 
     # prepare sightlines -> turn into yt rays -> iterator which workers can take Cloudy tasks from
-    logger.info("Preparing Sightlines.")
+    n_rays = hp.nside2npix(config.star.n_side)
+    logger.info(f"Running {n_rays:,} rays of length {config.star.ray_length_kpc} pkpc each.")
+    logger.info(f"{config.physics.echo()}")
+
     model_inputs = (
         ModelInput(run_ID=run_id, ray=ray, yields=yields, star_cmds=star_cmds)
         for run_id, ray in enumerate(
@@ -94,42 +110,47 @@ def run_stardust(
             )
         )
     )
-
-    n_rays = hp.nside2npix(config.star.n_side)
-    logger.info(f"Running {n_rays:,} rays of length {config.star.ray_length_kpc} pkpc each.")
-    logger.info(f"{config.physics.echo()}")
     successes = 0
 
-    # progress bar + mpi worker pool (cloud emoji on the progress bar is rumoured to speed up cloudy)
+    # main execution loop
     with (
-        my_progress(console=console, spinner="weather") as progress,
+        my_progress(
+            console=console, spinner="weather"
+        ) as progress,  # cloud emoji on the progress bar is rumoured to speed up cloudy
         h5py.File(output_path, "r+") as out,  # NOT "w" mode
     ):
         task_id = progress.add_task("Running Cloudy Models", total=n_rays)
 
+        # tasks waiting to be collected by workers, start off with an initial batch
+        max_rays_available = executor.num_workers + config.misc.spare_rays  # so workers are always busy
+        first_batch = islice(model_inputs, max_rays_available)
+        pending = {submit(model_input) for model_input in first_batch}
+        logger.debug(f"Submitted {len(pending)} initial tasks.")
+
         # workers grab rays as rank 0 delivers them (create_cloudy_tasks() delivers an iterator)
-        futures: set[Future[CloudyResult]] = set()
-        for model_input in model_inputs:
-            if config.misc.store_rays:
-                write_ray(out, model_input=model_input)
-            futures.add(executor.submit(run_ray, model_input, config))
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)  # overwrite the pending set
 
-        for future in as_completed(futures):
-            result = future.result()
-            progress.advance(task_id)
+            for future in done:
+                result = future.result()
+                progress.advance(task_id)
 
-            if result.success:
-                msg = "Success!"
-                logger.info(f"Cloudy Model {result.run_id}: {msg}")
-            else:
-                msg = f"Error: {result.fail_reason}"
-                logger.warning(f"Cloudy Model {result.run_id}: {msg}")
-            logger.debug(f"     Stop Reason: {result.stop_reason}")
+                if result.success:
+                    msg = "Success!"
+                    logger.info(f"Cloudy Model {result.run_id}: {msg}")
+                else:
+                    msg = f"Error: {result.fail_reason}"
+                    logger.warning(f"Cloudy Model {result.run_id}: {msg}")
+                logger.debug(f"     Stop Reason: {result.stop_reason}")
 
-            write_result(out=out, result=result)
+                write_result(out=out, result=result)
 
-            if result.success:
-                successes += 1
+                if result.success:
+                    successes += 1
+
+                # stops when all tasks are consumed, otherwise replace the task in the pending batch
+                if (next_input := next(model_inputs, None)) is not None:
+                    pending.add(submit(next_input))
 
     logger.info("All Cloudy Models Finished!")
     logger.info(f"{successes}/{n_rays} models succeeded.")

@@ -36,6 +36,7 @@ cloudy:
     cloudy_src_dir: ~/astro_builds/cloudy
     plot_dir: ~/mphys/plots/cloudy_plots
     output_dir: ~/mphys/data/cloudy_outputs/test_runs
+    spare_rays: 12  # how many spare rays the root rank should have at any given point for workers to grab while running
     timeout_s: 3600.0
     cleanup_run_dirs: true
     store_overview: true

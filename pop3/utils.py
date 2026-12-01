@@ -175,6 +175,7 @@ class CloudyMiscConfig:
     cloudy_src_dir: Path
     output_dir: Path
     plot_dir: Path
+    spare_rays: int
     timeout_s: float
     sed_dir: Path
     larkin_260_path: Path
@@ -186,6 +187,11 @@ class CloudyMiscConfig:
     store_continuum: bool = True
     store_lines: bool = True
     store_rays: bool = True
+
+    def __post_init__(self) -> None:
+
+        if not isinstance(self.spare_rays, int):
+            raise ValueError("spare_rays in the misc section needs to be an int.")
 
 
 @dataclass(frozen=True, slots=True)
