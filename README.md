@@ -5,7 +5,7 @@
 ░▀░░░▀▀▀░▀░░░▀▀░
 </pre>
 
-# pop3: Searching for the First Stars
+# `pop3`: Searching for the First Stars
 
 </div>
 
@@ -45,7 +45,7 @@ continuum_df = cat.read_continuum()  # continuum properties from Cloudy
 continuum_wavelengths = cat.continuum_wavelengths  # corresponding wavelength grid for SEDs/lines
 ```
 
-Most outputs come back as [`polars`](https://docs.pola.rs/api/python/stable/reference/index.html) dataframes, which are a very convenient way of analysing all of the data.
+Most outputs come back as [`polars`](https://docs.pola.rs/api/python/stable/reference/index.html) dataframes, which are tremendously convenient for analysing all of the data.
 
 > [!NOTE]
 > I built this for my convenience in analysis, but it is not intended to be a proper API. I have nonetheless extensively documented the code in the 
