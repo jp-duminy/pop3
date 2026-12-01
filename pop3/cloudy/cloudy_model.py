@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from resource import RUSAGE_CHILDREN, getrusage
 
 import numpy as np
 
@@ -26,14 +27,18 @@ class CloudyResult:
     Container for the results of a single CloudyModel run.
 
     - run_id: the CloudyModel's unique run_ID
-    - status: per the .out file, whether the simulation completed
+    - success: whether Cloudy successfully exited
+    - cpu_time: the CPU time of exclusively the Cloudy calculations (so no file IO)
+    - fail_reason: if the run failed, why
+    - stop_reason: why Cloudy exited (success or otherwise)
     - continuum: the parsed .con file
-    - lines: the parsed .lin file (dict keyed by element name with line intensity)
+    - lines: the parsed .lin file (dict keyed by element name with line luminosity)
     - overview: the parsed .ovr file
     """
 
     run_id: int
     success: bool
+    cpu_time: float = np.nan
     fail_reason: str | None = None
     stop_reason: str | None = None
     continuum: dict[str, np.ndarray] | None = None
@@ -41,11 +46,13 @@ class CloudyResult:
     overview: dict[str, np.ndarray] | None = None
 
     @classmethod
-    def err(cls, run_id: int, fail_reason: str, stop_reason: str | None = None) -> CloudyResult:
+    def err(
+        cls, run_id: int, fail_reason: str, cpu_time: float = np.nan, stop_reason: str | None = None
+    ) -> CloudyResult:
         """
         Returns an empty CloudyResult with the error status.
         """
-        result = cls(run_id=run_id, success=False, fail_reason=fail_reason, stop_reason=stop_reason)
+        result = cls(run_id=run_id, success=False, cpu_time=cpu_time, fail_reason=fail_reason, stop_reason=stop_reason)
 
         return result
 
@@ -93,7 +100,9 @@ class CloudyModel:
         """
         Executes a run of Cloudy via subprocess by reading the run ID data from the output directory.
         """
-        return subprocess.run(
+        t0 = getrusage(RUSAGE_CHILDREN).ru_utime
+
+        res = subprocess.run(
             [str(self.cloudy_exec), "-r", str(self.run_id)],
             cwd=self.run_dir,
             capture_output=True,
@@ -101,6 +110,10 @@ class CloudyModel:
             timeout=self.timeout_s,
             check=False,
         )
+
+        self.cpu_time = getrusage(RUSAGE_CHILDREN).ru_utime - t0
+
+        return res
 
     def package_data(self) -> CloudyResult:
         """
@@ -120,13 +133,16 @@ class CloudyModel:
 
                 return CloudyResult(
                     run_id=self.run_id,
+                    cpu_time=self.cpu_time,
                     fail_reason=log_output,
                     stop_reason=stop_reason,
                     success=False,
                     overview=ovr,
                 )
 
-            return CloudyResult.err(run_id=self.run_id, fail_reason=log_output, stop_reason=stop_reason)
+            return CloudyResult.err(
+                run_id=self.run_id, cpu_time=self.cpu_time, fail_reason=log_output, stop_reason=stop_reason
+            )
 
         cont = read_continuum(continuum_path=self.run_dir / f"{self.run_id}.con") if self.save_cmd.continuum else None
         lin = read_line_list(line_path=self.run_dir / f"{self.run_id}.lin") if self.save_cmd.linelist else None
@@ -135,6 +151,7 @@ class CloudyModel:
         result = CloudyResult(
             run_id=self.run_id,
             success=True,
+            cpu_time=self.cpu_time,
             stop_reason=stop_reason,
             continuum=cont,
             lines=lin,

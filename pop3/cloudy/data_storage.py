@@ -323,6 +323,7 @@ def create_output_file(
 
         cloudy = out.create_group("cloudy_data")
         cloudy.create_dataset("success", shape=n_rays, dtype=np.bool_)
+        cloudy.create_dataset("cpu_time", shape=n_rays, dtype=np.float64)
         ray_group = out.create_group("ray_data")
 
         if config.misc.store_rays:
@@ -353,6 +354,7 @@ def write_result(out: h5py.File, result: CloudyResult) -> None:
     n_rays = out["metadata"].attrs["n_rays"]
 
     cloudy["success"][result.run_id] = result.success
+    cloudy["cpu_time"][result.run_id] = result.cpu_time
 
     if not result.success:  # early exit
         return
