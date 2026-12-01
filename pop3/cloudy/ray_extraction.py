@@ -26,16 +26,19 @@ FIELDS: dict[str, tuple[str, str]] = {
     "temperature": ("gas", "temperature"),
     "metallicity": ("gas", "metallicity3"),
     "h_density": ("gas", "H_nuclei_density"),
+    "electron_density": ("gas", "El_number_density"),
 }
 
 UNITS: dict[str, str] = {
     "temperature": "K",
     "metallicity": "dimensionless",
     "mass_density": "g*cm**-3",
+    "electron_density": "cm**-3",
     "h_density": "cm**-3",
     "hii_density": "cm**-3",
     "r0": "cm",
     "depth": "cm",
+    "path_length": "cm",
 }
 
 
@@ -71,7 +74,12 @@ class RayArrays:
     - h_density
     - r0 (face of first illuminated cell)
     - depth (midpoints of ray cells)
+
+    Also stores these three for diagnostics later on:
+
     - z_col: column-weighted metallicity
+    - path_length: dts of the ray scaled by radius
+    - electron_density
     """
 
     temperature: np.ndarray
@@ -80,6 +88,8 @@ class RayArrays:
     r0: np.ndarray
     depth: np.ndarray
     z_col_avg: float
+    path_length: np.ndarray
+    electron_density: np.ndarray
 
     def to_homogeneous(self, ray_dts: unyt_array, hii_density: unyt_array) -> RayHomogeneous:
         """
@@ -150,8 +160,8 @@ def extract_ray(
     ray_dts = ray["dts"]  # length of ray segment inside each cell
     ray_sort = np.argsort(ray_t, stable=True)  # depth-order of ray
 
-    ray_t = ray_t[ray_sort]
-    ray_dts = ray_dts[ray_sort]
+    ray_t: unyt_array = ray_t[ray_sort]
+    ray_dts: unyt_array = ray_dts[ray_sort]
 
     # I'm defining r0 as the position of the first cell hit by the star cell's ionising radiation
     r0: unyt_array = radius * (ray_t[0] + ray_dts[0])
@@ -175,6 +185,7 @@ def extract_ray(
         r0=r0.to(UNITS["r0"]).d,
         depth=midpoints.to(UNITS["depth"]).d,
         z_col_avg=z_col,
+        path_length=(ray_dts[1:] * radius).to(UNITS["path_length"]).d,
     )
 
     if homogeneous:

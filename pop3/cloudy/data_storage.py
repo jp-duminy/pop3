@@ -428,6 +428,8 @@ def write_ray(out: h5py.File, model_input: ModelInput) -> None:
         "metallicity": ray.metallicity,
         "h_density": ray.h_density,
         "depth": ray.depth,
+        "path_length": ray.path_length,
+        "electron_density": ray.electron_density,
     }
 
     # same idea as the .ovr file writing
