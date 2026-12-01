@@ -8,7 +8,7 @@ import argparse
 import logging
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, get_type_hints
 
 import yt
 from rich.console import Console
@@ -17,38 +17,6 @@ from rich.progress import Progress, SpinnerColumn, TimeElapsedColumn
 from yaml import safe_load
 
 DEFAULT_CONFIG_PATH = Path(__file__).parent / "config.yaml"
-
-FILEPATHS = frozenset(
-    {
-        "ledger_path",
-        "sp_dir",
-        "profile_plot_dir",
-        "proj_dir",
-        "film_dir",
-        "frame_dir",
-        "data_dir",
-        "mpl_style",
-        "snap_dir",
-        "plot_dir",
-    }
-)
-
-CLOUDY_FILEPATHS = frozenset(
-    {
-        "linelist_path",
-        "yield_path",
-        "sed_path",
-        "snap_dir",
-        "cloudy_src_dir",
-        "output_dir",
-        "plot_dir",
-        "sed_dir",
-        "larkin_40_path",
-        "larkin_260_path",
-        "schaerer_dir",
-        "nakajima_path",
-    }
-)
 
 
 def load_config(args: argparse.Namespace | None = None) -> Pop3Config:
@@ -92,9 +60,9 @@ class Pop3Config:
 
         config = Pop3Config(
             cloudy=CloudyConfig.from_dict(raw["cloudy"]),
-            plots=PlotConfig(**_convert_paths(raw["plots"], FILEPATHS)),
-            stars=StarConfig(**_convert_paths(raw["stars"], FILEPATHS)),
-            spheres=SphereConfig(**_convert_paths(raw["spheres"], FILEPATHS)),
+            plots=_build_config(PlotConfig, raw["plots"]),
+            stars=_build_config(StarConfig, raw["stars"]),
+            spheres=_build_config(SphereConfig, raw["spheres"]),
         )
 
         return config
@@ -125,9 +93,9 @@ class CloudyConfig:
         targets = {star: tuple(ages) for star, ages in yaml_targets.items()}
 
         config = cls(
-            physics=CloudyPhysicsConfig(**_convert_paths(raw["physics"], CLOUDY_FILEPATHS)),
-            star=CloudyStarConfig(**(raw["sim"] | {"targets": targets})),
-            misc=CloudyMiscConfig(**_convert_paths(raw["misc"], CLOUDY_FILEPATHS)),
+            physics=_build_config(CloudyPhysicsConfig, raw["physics"]),
+            star=_build_config(CloudyStarConfig, raw["sim"] | {"targets": targets}),
+            misc=_build_config(CloudyMiscConfig, raw["misc"]),
         )
 
         return config
@@ -349,14 +317,16 @@ def my_progress(console: Console, spinner: str = "earth") -> Progress:
     )
 
 
-def _convert_paths(section: dict[str, Any], path_keys: frozenset[str]) -> dict[str, Any]:
+def _build_config[ConfigT](config_cls: type[ConfigT], section: dict[str, Any]) -> ConfigT:
     """
-    Helper for iterating over a YAML file section and, if am key is in `path_keys`, convert it
-    to a `Path` object with the user shortcut expanded so it represents an absolute path.
+    Builds a config dataclass by converting anything declared as a `Path` accordingly (the YAML returns
+    strings).
     """
-    result = {
-        key: Path(value).expanduser() if key in path_keys and value is not None else value
+    type_hints = get_type_hints(config_cls)
+
+    converted = {
+        key: Path(value).expanduser() if type_hints.get(key) is Path and value is not None else value
         for key, value in section.items()
     }
 
-    return result
+    return config_cls(**converted)
