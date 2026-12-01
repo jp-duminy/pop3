@@ -21,14 +21,14 @@ cloudy:
 
     targets:
       POP3-144:
-        [0.0001, 1.0, 2.0, 3.0, 3.8]
+        [0.5, 1.0, 2.0, 3.0, 3.8]
       POP3-240:
         [0.0001, 1.0, 2.0, 3.0, 3.8]
       POP3-379:
         [0.0001, 1.0, 2.0, 3.0, 3.8]
-    n_side: 2  # n_rays = 12 * n_side**2
+    n_side: 1  # n_rays = 12 * n_side**2
     ray_length_kpc: 2.0  # make longer than necessary since not all rays stop at equal distances
-    use_first_star: False  # only uses first listed age of first appearing star (for testing)
+    use_first_star: True  # only uses first listed age of first appearing star (for testing)
 
   misc:
 
