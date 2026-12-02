@@ -22,6 +22,7 @@ dependencies = [
     "matplotlib>=3.11",
     "h5py>=3.6",
     "healpy>=1.20",
+    "colorcet>=3.0",
 ]
 
 keywords = ["astrophysics", "pop2prime", "simulation", 

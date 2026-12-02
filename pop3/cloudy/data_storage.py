@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 
     from ..utils import CloudyConfig
     from .cloudy_model import CloudyResult
-    from .run_cloudy_models import ModelInput
+    from .stardust import ModelInput
 
 
 import subprocess
