@@ -127,6 +127,7 @@ class CloudyPhysicsConfig:
     linelist_path: Path
     yield_path: Path
     sed_type: str
+    closed_geometry: bool = False
     use_cosmic_rays: bool = True
     efrac_threshold: float = 0.01  # fergus' choice
     stop_temperature: float = 4000

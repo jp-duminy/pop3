@@ -21,10 +21,10 @@ from .commands import (
     DlawTable,
     ElementAbundance,
     ElementTable,
+    Geometry,
     Iterate,
     RadSource,
     SetDensityTolerance,
-    SphereGeometry,
     StopCondition,
     StopTemperature,
     TlawTable,
@@ -166,7 +166,7 @@ def agnostic_cmds(
     """
     physics = config.physics
     cmds: list[CloudyCommand] = []
-    cmds.append(SphereGeometry(log_inner_radius=np.log10(r0)))
+    cmds.append(Geometry(log_inner_radius=np.log10(r0), closed=physics.closed_geometry))
     cmds.append(StopCondition(electron_frac=physics.efrac_threshold, log_max_depth=log_max_depth))
 
     return cmds

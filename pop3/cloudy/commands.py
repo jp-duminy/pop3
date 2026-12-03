@@ -299,17 +299,26 @@ class StopTemperature(CloudyCommand):
 
 
 @dataclass(frozen=True, slots=True)
-class SphereGeometry(CloudyCommand):
+class Geometry(CloudyCommand):
     """
-    Spherical (closed) geometry assuming a point source, like our PopIII stars are.
+    Geometry command assuming a point source (our PopIIIs) with log_inner_radius controlling the
+    position of the illuminated face: in our case, the first gas cell along the ray from the PopIII source.
+
+    By default this assumes an open geometry: with `spherical`, the geometry becomes a closed expanding sphere.
     """
 
     log_inner_radius: float  # let's say first cell from the star
+    closed: bool = False
 
     def __str__(self) -> str:
-        return "\n".join(
-            [f"radius {self.log_inner_radius:.6f}", "sphere expanding"]
-        )  # TODO: investigate spherical geometry
+
+        cmds: list[str] = []
+        cmds.append(f"radius {self.log_inner_radius:.6f}")  # radius command
+
+        if self.closed:
+            cmds.append("sphere expanding")
+
+        return "\n".join(cmds)
 
 
 @dataclass(frozen=True, slots=True)

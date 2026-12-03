@@ -13,6 +13,7 @@ cloudy:
     density_tolerance: 1.0e-4
     homogeneous: false
     use_cosmic_rays: true
+    closed_geometry: false
     sed_type: SCHAERER-40  # selects the SED (path determined automatically)
     linelist_path: ~/mphys/data/cloudy_datafiles/jp_linelist.dat
     yield_path: ~/mphys/data/cloudy_datafiles/pop3_metals.tsv
