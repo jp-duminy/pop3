@@ -286,6 +286,51 @@ def clean_model_dirs(output_dir: Path, n_rays: int) -> None:
     logger.info(f"Successfully cleaned up {successes:,} directories!")
 
 
+def get_targets(config: CloudyConfig, ledger: pl.DataFrame, console: Console) -> dict[str, list[float]]:
+    """
+    Processes the config target list into a dict keyed by star name with a corresponding list of ages.
+
+    Performs consistency checks so the run doesn't get aborted by a spelling error halfway through, and auto-capitalises
+    the star name to match the ledger.
+    """
+    raw_targets = config.star.targets
+    targets: dict[str, list[float]] = {}
+
+    # expand "all" shorthand to all ages for that star
+    for star_name, ages in raw_targets.items():
+        star_name = star_name.upper()  # take care of case errors
+        if "all" in ages:
+            ages = ledger.filter((pl.col("label") == star_name) & pl.col("is_alive")).sort("age_myr")["age_myr"]
+
+        ages = list(ages)
+
+        targets[star_name] = ages
+
+    # star name misspellings
+    known_labels = set(ledger["label"].unique())
+    unknown = [name for name in targets if name not in known_labels]
+    if any(unknown):
+        raise ValueError(f"Names {','.join(unknown)} are unrecognised.")
+
+    # targets with no ages (if this happens something has gone very wrong)
+    empty_stars = [name for name, ages in targets.items() if not ages]
+    if empty_stars:
+        raise ValueError(f"No target ages found for: {', '.join(empty_stars)}")
+
+    # if "all" didn't override properly or was misspelt (or some other strangeness)
+    if any(isinstance(age, str) for ages in targets.values() for age in ages):
+        raise ValueError("String found in targets list after processing. You maybe misspelt the all override.")
+
+    # single run override
+    if config.star.use_first_star:
+        first_star, first_ages = next(iter(targets.items()))
+        return {first_star: first_ages[:1]}
+
+    console.log({name: "Ages (Myr): " + ", ".join(f"{age:.3f}" for age in ages) for name, ages in targets.items()})
+
+    return targets
+
+
 if __name__ == "__main__":
     # set up logging, read inputs, find the star
     args = parse_args()
@@ -295,10 +340,7 @@ if __name__ == "__main__":
     nomoto_yields = read_nomoto_table(nomoto_path=c_config.physics.yield_path)
     ledger = pl.read_parquet(config.stars.ledger_path)
 
-    targets = c_config.star.targets
-    if c_config.star.use_first_star:
-        first_star, first_ages = next(iter(targets.items()))
-        targets = {first_star: first_ages[:1]}
+    targets = get_targets(c_config, ledger, console)
 
     with MPIPoolExecutor() as executor:
         for star_name, ages in targets.items():

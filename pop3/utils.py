@@ -160,7 +160,7 @@ class CloudyStarConfig:
     - n_side = 8 -> 768 rays, same as Enzo
     """
 
-    targets: dict[str, tuple[float, ...]]
+    targets: dict[str, tuple[float | str, ...]]
     ray_length_kpc: float = 1.0
     n_side: int = 8  # enzo's choice
     use_first_star: bool = False  # lazy option

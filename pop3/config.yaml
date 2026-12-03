@@ -7,7 +7,7 @@ cloudy:
     n_iterations:   # set to None (i.e. leave empty) for one calculation
     iterate_to_convergence: True
     efrac_threshold: 0.01
-    max_zones: 3000
+    max_zones: 4000
     stop_temperature: 1000
     no_stop_temperature: True
     density_tolerance: 1.0e-4
@@ -20,11 +20,11 @@ cloudy:
 
   sim:
 
-    targets:
+    targets:  # put "all" in the list to use all ages for that star
       POP3-240:
-        [0.0001, 2.0, 3.8]
+        [0.5, 2.0, 3.8]
     n_side: 2  # n_rays = 12 * n_side**2
-    ray_length_kpc: 3.0  # make longer than necessary since not all rays stop at equal distances
+    ray_length_kpc: 4.0  # make longer than necessary since not all rays stop at equal distances
     use_first_star: False  # only uses first listed age of first appearing star (for testing)
 
   misc:
