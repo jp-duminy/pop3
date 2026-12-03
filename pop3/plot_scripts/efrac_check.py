@@ -1,0 +1,180 @@
+"""
+
+Plots efrac against depthj for both yt and Cloudy models as a self-consistency check: is
+the HII region Cloudy solves for consistent with the simulation?
+
+"""
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
+
+    from matplotlib.axes import Axes
+    from rich.console import Console
+
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+from astropy import units as u
+from matplotlib import pyplot as plt
+
+from pop3 import OutputCatalogue
+
+from ..utils import instantiate_console, load_config, parse_args
+
+
+def plot_quantiles(
+    ax: Axes,
+    efrac: np.ndarray,
+    log_depth: np.ndarray,
+    coverage: np.ndarray,
+    label: str,
+    step: float = 0.01,
+    alpha_scale: float = 1.0,
+) -> None:
+    """
+    Takes in stacked, aligned arrays of efrac and a log_depth grid and plots them on `ax`.
+    """
+    # quantiles away from the median in steps of step
+    n_bands = int(np.round(0.5 / step))  # np.round returns float even if rounded to integer
+    offsets = np.linspace(step, 0.5, n_bands)
+    levels = np.concatenate(([0.5], 0.5 - offsets, 0.5 + offsets))
+    quantiles = np.nanquantile(
+        efrac, levels, weights=coverage, method="inverted_cdf", axis=0
+    )  # comes out in input order
+    median_efrac = quantiles[0]
+    lower_quantiles = quantiles[1 : n_bands + 1]
+    upper_quantiles = quantiles[n_bands + 1 :]
+
+    plot_alpha = 2.0 * alpha_scale * step
+
+    (median_line,) = ax.plot(log_depth, median_efrac, alpha=0.9, label=label)
+    band_colour = median_line.get_color()
+
+    for lo, hi in zip(lower_quantiles, upper_quantiles, strict=True):
+        ax.fill_between(log_depth, lo, hi, linewidth=0, alpha=plot_alpha, color=band_colour)
+
+
+def bin_average(
+    values: np.ndarray,
+    segment_edges: np.ndarray,
+    grid_edges: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    For a cell/zone, which has a piecewise profile, take the length-weighted average across bins.
+    """
+    # align the global depth array to the ray segments
+    clipped_edges = np.minimum(grid_edges, segment_edges[-1])
+    cumulative = np.zeros_like(segment_edges, dtype=np.float64)
+    cumulative[1:] = np.cumsum(values * np.diff(segment_edges))
+
+    # interpolate the cumulative segment profile onto the shared grid
+    cdf = np.interp(clipped_edges, segment_edges, cumulative)
+    coverage_length = np.diff(clipped_edges)
+    bin_vals = np.full_like(coverage_length, np.nan)
+    np.divide(np.diff(cdf), coverage_length, out=bin_vals, where=coverage_length > 0)
+    coverage = coverage_length / np.diff(grid_edges)
+
+    return bin_vals, coverage
+
+
+def build_ray_matrices(
+    ray_profiles: Iterable[tuple[np.ndarray, np.ndarray]],
+    grid_edges: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Takes in the profiles and builds the efrac and coverage matrices.
+    """
+    binned_rays = [bin_average(values, segment_edges, grid_edges) for values, segment_edges in ray_profiles]
+    efrac_matrix, coverage_matrix = (np.vstack(rays) for rays in zip(*binned_rays, strict=True))
+
+    return efrac_matrix, coverage_matrix
+
+
+def yt_ray_profiles(cat: OutputCatalogue) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """
+    Yields the efrac, segment_edge arrays for each YT ray in the catalogue
+    """
+    ray_df = cat.read_rays(["electron_density", "h_density", "depth", "path_length"]).with_columns(
+        (pl.col("electron_density") / pl.col("h_density")).alias("efrac"),
+        (pl.col("depth") + pl.col("path_length") / 2).alias("edges"),
+    )
+
+    for ray in ray_df.partition_by("run_id", maintain_order=True):
+        efrac = (ray["efrac"]).to_numpy()
+        segment_edges = np.concatenate(([0.0], ray["edges"].to_numpy()))
+
+        yield efrac, segment_edges
+
+
+def cloudy_ray_profiles(cat: OutputCatalogue) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """
+    Yields (efrac, segment_edges) for each successful ray from the Cloudy overview data.
+    """
+    ovr_df = cat.read_overview(["hden", "eden"]).with_columns(
+        (pl.col("eden") / pl.col("hden")).alias("efrac"),
+    )
+
+    for ovr in ovr_df.partition_by("run_id", maintain_order=True):
+        efrac = (ovr["efrac"]).to_numpy()
+        segment_edges = np.concatenate(([0.0], ovr["depth_input"].to_numpy()))
+
+        yield efrac, segment_edges
+
+
+def plot_efrac_comparison(catalogues: list[Path], min_depth: u.Quantity, out_dir: Path, console: Console) -> None:
+    """
+    Efrac plotting routine driver.
+    """
+    ray_length = OutputCatalogue(catalogues[0]).ray_length_kpc * u.kpc + 0.3 * u.kpc  # assuming same for all
+    grid_edges = np.geomspace(min_depth.to_value("cm"), ray_length.to_value("cm"), 1501)
+    log_depth_centres = np.log10(np.sqrt(grid_edges[:-1] * grid_edges[1:]))
+
+    for cat_path in catalogues:
+        cat = OutputCatalogue(cat_path)
+        fig, ax = plt.subplots()
+
+        profile_labels = {"yt": yt_ray_profiles(cat), "Cloudy": cloudy_ray_profiles(cat)}
+        for label, profiles in profile_labels.items():
+            efrac_matrix, coverage_matrix = build_ray_matrices(profiles, grid_edges)
+            plot_quantiles(ax, efrac=efrac_matrix, log_depth=log_depth_centres, coverage=coverage_matrix, label=label)
+
+        ax.axhline(0.01, linestyle="--", alpha=0.7, color="black", label="Threshold")
+        ax.set_yscale("log")
+
+        match cat.star_age_myr:
+            case _ if cat.star_age_myr < 0.5:
+                continue
+
+            case _ if cat.star_age_myr < 2.5:
+                ax.set_xlim(19.25, None)
+
+            case _:
+                ax.set_xlim(20.5, None)
+
+        ax.set(xlabel=r"$\log_{10}(D \, [cm])$", ylabel="efrac", title=f"{cat.star} at {cat.star_age_myr:.3f} Myr")
+        ax.legend()
+        out_path = out_dir / f"{cat_path.stem}.pdf"
+        fig.savefig(out_path)
+        console.log(f"Saved {out_path}")
+        plt.close(fig)
+        cat.close()
+
+
+if __name__ == "__main__":
+    MNRAS_STYLE = Path.home() / "mnras.mplstyle"
+    plt.style.use(MNRAS_STYLE)
+    console = instantiate_console()
+    config = load_config()
+    args = parse_args()
+
+    efrac_dir = config.cloudy.misc.output_dir
+    catalogues = list(efrac_dir.glob("POP3*.h5"))
+    console.log([c.name for c in catalogues])
+
+    min_depth = 0.5 * u.pc
+    plot_efrac_comparison(catalogues, min_depth, out_dir=Path("./"), console=console)
+
+    console.log("Finished all efrac plots.")

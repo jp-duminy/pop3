@@ -7,7 +7,7 @@ cloudy:
     n_iterations:   # set to None (i.e. leave empty) for one calculation
     iterate_to_convergence: True
     efrac_threshold: 0.01
-    max_zones: 2500
+    max_zones: 3000
     stop_temperature: 1000
     no_stop_temperature: True
     density_tolerance: 1.0e-4
@@ -20,22 +20,18 @@ cloudy:
   sim:
 
     targets:
-      POP3-144:
-        [0.5, 1.0, 2.0, 3.0, 3.8]
       POP3-240:
-        [0.0001, 1.0, 2.0, 3.0, 3.8]
-      POP3-379:
-        [0.0001, 1.0, 2.0, 3.0, 3.8]
-    n_side: 1  # n_rays = 12 * n_side**2
-    ray_length_kpc: 2.0  # make longer than necessary since not all rays stop at equal distances
-    use_first_star: True  # only uses first listed age of first appearing star (for testing)
+        [0.0001, 2.0, 3.8]
+    n_side: 2  # n_rays = 12 * n_side**2
+    ray_length_kpc: 3.0  # make longer than necessary since not all rays stop at equal distances
+    use_first_star: False  # only uses first listed age of first appearing star (for testing)
 
   misc:
 
     snap_dir: /cephfs2/brs/pop2-prime/cc_512_no_dust_continue
     cloudy_src_dir: ~/astro_builds/cloudy
     plot_dir: ~/mphys/plots/cloudy_plots
-    output_dir: ~/mphys/data/cloudy_outputs/test_runs
+    output_dir: ~/mphys/data/cloudy_outputs/efrac_test
     spare_rays: 12  # how many spare rays the root rank should have at any given point for workers to grab while running
     timeout_s: 3600.0
     cleanup_run_dirs: true
