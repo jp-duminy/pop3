@@ -8,7 +8,9 @@
 #SBATCH --mail-type=END               # Send email at job completion
 #SBATCH --mail-user=jp@duminy.org    # Email address for notifications
 #SBATCH --output=/dev/null
+#SBATCH --error=cloudy-%j.err
 
 eval "$(conda shell.bash hook)"
 conda activate mphys
-mpiexec -n "$SLURM_NTASKS" python -m mpi4py.futures -m pop3.cloudy.stardust
+cd "${SLURM_SUBMIT_DIR}"
+mpiexec python -m mpi4py.futures -m pop3.cloudy.stardust -f

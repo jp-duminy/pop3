@@ -26,6 +26,12 @@ envs/
 *.pkl
 *.parquet
 
+# slurm outputs
+*.err
+*.out
+*.txt
+*.log
+
 # editors
 .vscode/
 .idea/
