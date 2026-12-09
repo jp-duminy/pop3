@@ -23,12 +23,13 @@ from matplotlib import pyplot as plt
 from pop3 import OutputCatalogue
 
 from ..utils import instantiate_console, load_config, parse_args
+from .plotting import figure_size
 
 
 def plot_quantiles(
     ax: Axes,
     efrac: np.ndarray,
-    log_depth: np.ndarray,
+    depth: np.ndarray,
     coverage: np.ndarray,
     label: str,
     step: float = 0.01,
@@ -50,11 +51,11 @@ def plot_quantiles(
 
     plot_alpha = 2.0 * alpha_scale * step
 
-    (median_line,) = ax.plot(log_depth, median_efrac, alpha=0.9, label=label)
+    (median_line,) = ax.plot(depth, median_efrac, alpha=0.9, label=label)
     band_colour = median_line.get_color()
 
     for lo, hi in zip(lower_quantiles, upper_quantiles, strict=True):
-        ax.fill_between(log_depth, lo, hi, linewidth=0, alpha=plot_alpha, color=band_colour)
+        ax.fill_between(depth, lo, hi, linewidth=0, alpha=plot_alpha, color=band_colour)
 
 
 def bin_average(
@@ -130,31 +131,32 @@ def plot_efrac_comparison(catalogues: list[Path], min_depth: u.Quantity, out_dir
     """
     ray_length = OutputCatalogue(catalogues[0]).ray_length_kpc * u.kpc + 0.3 * u.kpc  # assuming same for all
     grid_edges = np.geomspace(min_depth.to_value("cm"), ray_length.to_value("cm"), 1501)
-    log_depth_centres = np.log10(np.sqrt(grid_edges[:-1] * grid_edges[1:]))
+    depth_centres = (np.sqrt(grid_edges[:-1] * grid_edges[1:]) * u.cm).to_value("pc")
 
     for cat_path in catalogues:
         cat = OutputCatalogue(cat_path)
-        fig, ax = plt.subplots()
+        fig, ax = plt.subplots(figsize=figure_size(width_pt=504))
 
         profile_labels = {"yt": yt_ray_profiles(cat), "Cloudy": cloudy_ray_profiles(cat)}
         for label, profiles in profile_labels.items():
             efrac_matrix, coverage_matrix = build_ray_matrices(profiles, grid_edges)
-            plot_quantiles(ax, efrac=efrac_matrix, log_depth=log_depth_centres, coverage=coverage_matrix, label=label)
+            plot_quantiles(ax, efrac=efrac_matrix, depth=depth_centres, coverage=coverage_matrix, label=label)
 
         ax.axhline(0.01, linestyle="--", alpha=0.7, color="black", label="Threshold")
         ax.set_yscale("log")
+        ax.set_xscale("log")
 
         match cat.star_age_myr:
             case _ if cat.star_age_myr < 0.5:
                 continue
 
             case _ if cat.star_age_myr < 2.5:
-                ax.set_xlim(19.25, None)
+                ax.set_xlim((5.75 * u.pc).to_value("pc"), None)
 
             case _:
-                ax.set_xlim(20.5, None)
+                ax.set_xlim((105 * u.pc).to_value("pc"), None)
 
-        ax.set(xlabel=r"$\log_{10}(D \, [cm])$", ylabel="efrac", title=f"{cat.star} at {cat.star_age_myr:.3f} Myr")
+        ax.set(xlabel=r"$D \, \mathrm{[pc]}$", ylabel="efrac", title=f"{cat.star} at {cat.star_age_myr:.3f} Myr")
         ax.legend()
         out_path = out_dir / f"{cat_path.stem}.pdf"
         fig.savefig(out_path)
@@ -164,8 +166,8 @@ def plot_efrac_comparison(catalogues: list[Path], min_depth: u.Quantity, out_dir
 
 
 if __name__ == "__main__":
-    MNRAS_STYLE = Path.home() / "mnras.mplstyle"
-    plt.style.use(MNRAS_STYLE)
+    MPLSTYLE = Path.home() / "classic.mplstyle"
+    plt.style.use(MPLSTYLE)
     console = instantiate_console()
     config = load_config()
     args = parse_args()

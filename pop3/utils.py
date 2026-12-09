@@ -260,6 +260,15 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+class FontWeightFilter(logging.Filter):
+    """
+    For filtering findfont complaints about the mplstyle.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not record.getMessage().startswith("findfont: Failed to find font weight")
+
+
 def instantiate_console() -> Console:
     """
     Instantiates the terminal UI with parallel-aware rich. Returns a `Console` object.
@@ -272,13 +281,14 @@ def instantiate_console() -> Console:
         console = Console(force_terminal=True)
 
     logging.basicConfig(
-        level=logging.INFO,
+        level=logging.WARNING,
         format="%(message)s",
         datefmt="[%X]",
-        handlers=[RichHandler(console=console, show_path=False, level=logging.INFO)],
+        handlers=[RichHandler(console=console, show_path=False, level=logging.INFO)],  # INFO for console
     )
-    # need to specifically set the pop3 logger otherwise for some reason matplotlib appears in the log file
-    logging.getLogger("pop3").setLevel(logging.DEBUG)
+    # stop findfont from complaining
+    logging.getLogger("matplotlib.font_manager").addFilter(FontWeightFilter())
+    logging.getLogger("pop3").setLevel(logging.DEBUG)  # DEBUG for log files
 
     return console
 
