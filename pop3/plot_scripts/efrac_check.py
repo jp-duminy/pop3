@@ -12,13 +12,18 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
     from rich.console import Console
+    from yt.data_objects.static_output import Dataset
 
 from pathlib import Path
 
+import healpy as hp
 import numpy as np
 import polars as pl
+import yt
 from astropy import units as u
 from matplotlib import pyplot as plt
+from mpl_toolkits.axes_grid1 import AxesGrid
+from yt.utilities.math_utils import ortho_find
 
 from pop3 import OutputCatalogue
 
@@ -125,6 +130,61 @@ def cloudy_ray_profiles(cat: OutputCatalogue) -> Iterator[tuple[np.ndarray, np.n
         yield efrac, segment_edges
 
 
+def find_clumpiest_ray(cat: OutputCatalogue) -> tuple[int, int]:
+    """
+    Finds the yt ray with the most clumpiness by the number of times it crosses the efrac threshold.
+    """
+    ray_df = cat.read_rays(["electron_density", "h_density"], drop_failed=False)
+    crossings = (
+        ray_df.with_columns(((pl.col("electron_density") / pl.col("h_density")) > 0.01).cast(pl.Int8).alias("above"))
+        .group_by("run_id", maintain_order=True)
+        .agg(pl.col("above").diff().abs().sum().alias("n_crossings"))
+        .sort("n_crossings", descending=True)
+    )
+    run_id, n_crossings = crossings.row(0)
+
+    return run_id, n_crossings
+
+
+def plot_ray_slices(cat: OutputCatalogue, ledger: pl.DataFrame, run_id: int, out_dir: Path) -> None:
+    """
+    Makes two slice plots orthogonal to the normal vector in the ray's outward direction
+    """
+    star_pos = np.asarray(
+        ledger.filter((pl.col("label") == cat.star) & (pl.col("snapshot") == cat.snapshot_path.name))[
+            "positions_unitary"
+        ][0],
+        dtype=np.float64,
+    )
+    ds: Dataset = yt.load(cat.snapshot_path)
+
+    n_side = hp.npix2nside(int(cat._metadata["n_rays"]))
+    theta, phi = hp.pix2ang(n_side, run_id)
+    ray_dir = np.array([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)])
+    ray_dir, norm_a, norm_b = ortho_find(ray_dir)
+
+    fields = [("gas", "H_p1_fraction"), ("gas", "temperature"), ("gas", "H_nuclei_density")]
+    centre = ds.arr(star_pos, "unitary")
+    width = ds.quan(2.0 * cat.ray_length_kpc, "kpc")  # rectangular plot
+    sp = ds.sphere(centre, ds.quan(cat.ray_length_kpc, "kpc"))
+
+    for index, normal in enumerate((norm_a, norm_b)):
+        slc = yt.SlicePlot(ds, normal, fields, center=centre, width=width, north_vector=ray_dir, data_source=sp)
+        slc.annotate_line((0.5, 0.5), (0.5, 1.0), coord_system="axis", color="white")
+
+        fig = plt.figure(figsize=figure_size(504, subplots=(1, 3), aspect_ratio=1.0))
+        grid = AxesGrid(
+            fig, 111, nrows_ncols=(1, 3), axes_pad=0.05, cbar_mode="each", cbar_location="top", cbar_pad="2%"
+        )
+        for panel, field in enumerate(fields):
+            plot = slc.plots[field]
+            plot.figure, plot.axes, plot.cax = fig, grid[panel].axes, grid.cbar_axes[panel]
+        slc.render()
+
+        fig.savefig(out_dir / f"{cat.star}_{cat.star_age_myr:.3f}Myr_ray{run_id}_{index}.pdf")
+        plt.close(fig)
+
+
 def plot_efrac_comparison(catalogues: list[Path], min_depth: u.Quantity, out_dir: Path, console: Console) -> None:
     """
     Efrac plotting routine driver.
@@ -170,6 +230,7 @@ if __name__ == "__main__":
     plt.style.use(MPLSTYLE)
     console = instantiate_console()
     config = load_config()
+    ledger = pl.read_parquet(config.stars.ledger_path)
     args = parse_args()
 
     efrac_dir = config.cloudy.misc.output_dir
@@ -180,3 +241,12 @@ if __name__ == "__main__":
     plot_efrac_comparison(catalogues, min_depth, out_dir=Path("./"), console=console)
 
     console.log("Finished all efrac plots.")
+
+    for cat_path in catalogues:
+        cat = OutputCatalogue(cat_path)
+        run_id, n_crossings = find_clumpiest_ray(cat)
+        plot_ray_slices(cat, ledger, run_id, out_dir=Path("./"))
+        console.log(f"Saved {cat.star} ray plot")
+        cat.close()
+
+    console.log("Finished all ray plots.")
