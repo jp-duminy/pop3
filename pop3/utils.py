@@ -165,6 +165,13 @@ class CloudyStarConfig:
     n_side: int = 8  # enzo's choice
     use_first_star: bool = False  # lazy option
 
+    hii_ray_length_kpc: float = 10.0
+    hii_n_side: int = 12
+    save_hii_info: bool = False
+    hii_info_dir: Path = None
+    hii_percentile: float = 0.95
+    hii_efrac_threshold: float = 0.01
+
 
 @dataclass(frozen=True, slots=True)
 class CloudyMiscConfig:

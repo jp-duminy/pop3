@@ -27,6 +27,14 @@ cloudy:
     ray_length_kpc: 7.0  # make longer than necessary since not all rays stop at equal distances
     use_first_star: False  # only uses first listed age of first appearing star (for testing)
 
+    # this is for computing the HII region size, not used in stardust
+    hii_ray_length_kpc: 10.0
+    hii_n_side: 12
+    save_hii_info: true
+    hii_info_dir: ~/mphys/data/hii_regions
+    hii_percentile: 0.95
+    hii_efrac_threshold: 0.01
+
   misc:
 
     snap_dir: /cephfs2/brs/pop2-prime/cc_512_no_dust_continue
