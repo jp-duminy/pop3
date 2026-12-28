@@ -105,10 +105,7 @@ def run_stardust(
     # prepare sightlines -> turn into yt rays -> iterator which workers can take Cloudy tasks from
     n_rays = hp.nside2npix(config.star.n_side)
 
-    if config.star.use_ledger_ray_length:
-        logger.info(f"Running {n_rays:,} rays using the ledger-specified length.")
-    else:
-        logger.info(f"Running {n_rays:,} rays of length {config.star.ray_length_kpc} pkpc each.")
+    logger.info(f"Running {n_rays:,} rays of length {ray_length_kpc:.3f} pkpc each.")
     logger.info(f"{config.physics.echo()}")
 
     model_inputs = (
@@ -117,7 +114,7 @@ def run_stardust(
             create_cloudy_tasks(
                 snap_path=snap_path,
                 star_pos_unitary=star_pos,
-                ray_length_kpc=config.star.ray_length_kpc,
+                ray_length_kpc=ray_length_kpc,
                 homogeneous=config.physics.homogeneous,
                 n_side=config.star.n_side,
             )
