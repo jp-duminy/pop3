@@ -129,7 +129,7 @@ class CloudyPhysicsConfig:
     sed_type: str
     closed_geometry: bool = False
     use_cosmic_rays: bool = True
-    efrac_threshold: float = 0.01  # fergus' choice
+    efrac_threshold: float | None = 0.01  # fergus' choice
     stop_temperature: float = 4000
     no_stop_temperature: bool = False
     max_zones: int = 1400
@@ -164,6 +164,7 @@ class CloudyStarConfig:
     ray_length_kpc: float = 1.0
     n_side: int = 8  # enzo's choice
     use_first_star: bool = False  # lazy option
+    use_ledger_ray_length: bool = False
 
     hii_ray_length_kpc: float = 10.0
     hii_n_side: int = 12

@@ -264,17 +264,23 @@ class StopCondition(CloudyCommand):
     Controls the electron fraction stopping criterion `efrac` and the fallback `depth` command.
     """
 
-    electron_frac: float
+    electron_frac: float | None = None
     log_max_depth: float | None = None
 
     def __post_init__(self) -> None:
 
-        if self.electron_frac <= 0.0:
-            raise ValueError("electron_frac must be a fraction above 0.0")
+        if self.electron_frac is not None:
+            if self.electron_frac <= 0.0:
+                raise ValueError("electron_frac must be a fraction above 0.0")
+
+        if (self.electron_frac is None) and (self.log_max_depth is None):
+            raise ValueError("Must have at least one stop criterion.")
 
     def __str__(self) -> str:
 
-        lines = [f"stop efrac {self.electron_frac:.6f}"]
+        lines = []
+        if self.electron_frac is not None:
+            lines.append(f"stop efrac {self.electron_frac:.6f}")
         if self.log_max_depth is not None:
             lines.append(f"stop depth {self.log_max_depth:.6f}")
         return "\n".join(lines)

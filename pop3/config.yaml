@@ -6,7 +6,7 @@ cloudy:
 
     n_iterations:   # set to None (i.e. leave empty) for one calculation
     iterate_to_convergence: True
-    efrac_threshold: 0.01
+    efrac_threshold: 0.01  # if using the ledger's ray lengths, this is not used
     max_zones: 5500
     stop_temperature: 1000
     no_stop_temperature: True
@@ -21,11 +21,14 @@ cloudy:
   sim:
 
     targets:  # put "all" in the list to use all ages for that star
-      POP3-240:
-        [0.5, 2.0, 3.8]
+      POP3-144:
+        [0.5]
+      POP3-379:
+        [0.5]
     n_side: 8  # n_rays = 12 * n_side**2
     ray_length_kpc: 7.0  # make longer than necessary since not all rays stop at equal distances
     use_first_star: False  # only uses first listed age of first appearing star (for testing)
+    use_ledger_ray_length: False  # if available, uses the calculated ray length stored in the ledger
 
     # this is for computing the HII region size, not used in stardust
     hii_ray_length_kpc: 10.0

@@ -78,11 +78,20 @@ def run_stardust(
 
     ytcfg["yt", "suppress_stream_logging"] = True  # stop the progress bars clashing
     star_pos, redshift, actual_age, snapshot = get_star(ledger=ledger, star_name=star_name, star_age_myr=star_age_myr)
+    ray_length_kpc, from_ledger = get_ray_length(ledger=ledger, star_name=star_name, snapshot=snapshot, config=config)
+    if from_ledger:
+        config = config.update_physics_params(efrac_threshold=None)
     snap_path: Path = config.misc.snap_dir / snapshot / snapshot
 
     output_path = create_output_file(
-        config=config, force=force, star_name=star_name, star_age_myr=actual_age, snapshot_path=snap_path
+        config=config,
+        force=force,
+        star_name=star_name,
+        star_age_myr=actual_age,
+        snapshot_path=snap_path,
+        ray_length_kpc=ray_length_kpc,
     )
+
     logger.info(f"Outputs will be written to {output_path}")
     log_output_path = output_path.with_suffix(".log")
 
@@ -95,7 +104,11 @@ def run_stardust(
 
     # prepare sightlines -> turn into yt rays -> iterator which workers can take Cloudy tasks from
     n_rays = hp.nside2npix(config.star.n_side)
-    logger.info(f"Running {n_rays:,} rays of length {config.star.ray_length_kpc} pkpc each.")
+
+    if config.star.use_ledger_ray_length:
+        logger.info(f"Running {n_rays:,} rays using the ledger-specified length.")
+    else:
+        logger.info(f"Running {n_rays:,} rays of length {config.star.ray_length_kpc} pkpc each.")
     logger.info(f"{config.physics.echo()}")
 
     model_inputs = (
@@ -152,6 +165,7 @@ def run_stardust(
                 if (next_input := next(model_inputs, None)) is not None:
                     pending.add(submit(next_input))
 
+    # epilogue
     logger.info("All Cloudy Models Finished!")
     logger.info(f"{successes}/{n_rays} models succeeded.")
     if config.misc.cleanup_run_dirs:
@@ -331,6 +345,33 @@ def get_targets(config: CloudyConfig, ledger: pl.DataFrame, console: Console) ->
     return targets
 
 
+def get_ray_length(ledger: pl.DataFrame, star_name: str, snapshot: str, config: CloudyConfig) -> tuple[float, bool]:
+    """
+    Resolves the requested ray length by checking whether a cached value exists in the ledger if requested, and if
+    not, falling back to the specified ray_length_kpc in the config. Returns this value and a bool indicating whether
+    the ledger value was used (`True` if it was).
+    """
+    if not config.star.use_ledger_ray_length:
+        return config.star.ray_length_kpc, False
+
+    ray_length = (
+        ledger.filter((pl.col("label") == star_name) & (pl.col("snapshot") == snapshot))
+        .get_column("ray_length_kpc")
+        .item()
+    )
+
+    if ray_length is None or np.isnan(ray_length):
+        logger.warning(
+            f"Ledger value for {star_name} in {snapshot} is NaN, using fixed length {config.star.ray_length_kpc}"
+        )
+        return config.star.ray_length_kpc, False
+
+    ray_length = max(ray_length, 10.0e-3)  # avoid crash on nascent HII region
+    logger.debug(f"Ray length for {star_name} in {snapshot}: {ray_length:.3f} kpc")
+
+    return ray_length, True
+
+
 if __name__ == "__main__":
     # set up logging, read inputs, find the star
     args = parse_args()
@@ -339,6 +380,10 @@ if __name__ == "__main__":
     c_config = config.cloudy
     nomoto_yields = read_nomoto_table(nomoto_path=c_config.physics.yield_path)
     ledger = pl.read_parquet(config.stars.ledger_path)
+
+    # config consistency check
+    if c_config.star.use_ledger_ray_length and "ray_length_kpc" not in ledger.columns:
+        raise ValueError(f"The provided ledger ({config.stars.ledger_path}) does not have the ray length column.")
 
     targets = get_targets(c_config, ledger, console)
 

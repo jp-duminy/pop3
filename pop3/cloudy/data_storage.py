@@ -369,7 +369,12 @@ def get_output_filename(config: CloudyConfig, star: str, star_age_myr: float) ->
 
 
 def create_output_file(
-    config: CloudyConfig, star_name: str, star_age_myr: float, snapshot_path: Path, force: bool = False
+    config: CloudyConfig,
+    star_name: str,
+    star_age_myr: float,
+    snapshot_path: Path,
+    ray_length_kpc: float,
+    force: bool = False,
 ) -> Path:
     """
     Creates the output HDF5 file at `output_dir` / `{star}_{age}`.
@@ -396,7 +401,7 @@ def create_output_file(
             | {
                 "star": star_name,
                 "star_age_myr": star_age_myr,
-                "ray_length_kpc": config.star.ray_length_kpc,
+                "ray_length_kpc": ray_length_kpc,
             }
         )
         for param, value in run_params.items():
