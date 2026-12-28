@@ -176,7 +176,7 @@ if __name__ == "__main__":
     if ray_config.save_hii_info:
         ray_config.hii_info_dir.mkdir(parents=True, exist_ok=True)
 
-    rays_path = config.stars.ledger_path.with_stem("pop3_ledger_with_rays")  # don't overwrite the ray
+    rays_path = config.stars.ledger_path.with_stem("pop3_ledger_with_rays")  # don't overwrite the ledger
 
     # main()
     with MPIPoolExecutor() as executor, my_progress(console) as progress:
