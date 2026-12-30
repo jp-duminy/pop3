@@ -77,8 +77,11 @@ plots:
   frame_dir: ~/mphys/plots/frames
   profile_plot_dir: ~/mphys/plots/profiles
   film_dir: ~/mphys/plots/films
+  napari_dir: ~/mphys/plots/napari
   axis: "x"
   framerate: 60
   frame_width: 1.5  # kpc
   post_death: 125.0  # Myr
+  boxsize_kpc: 10  # for napari cubes
+  resolution: 512
 
