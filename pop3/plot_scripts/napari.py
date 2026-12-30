@@ -1,8 +1,8 @@
 """
 
 Script for extracting cube(s) from the snapshot per the config for visualisation with the napari package.
-So from the yt docs I'm fairly certain the way to do this is to use the arbitrary_grid() function, otherwise
-napari can't make voxels for rendering. Can't render on cuillin
+The yt (napari) docs led me to use arbitrary_grid but this is extremely slow so creates a covering grid of
+voxels using the config params for rendering. Can't render on cuillin.
 
 """
 
@@ -16,9 +16,14 @@ import numpy as np
 import polars as pl
 import yt
 from mpi4py.futures import MPIPoolExecutor
+from yt.config import ytcfg
 
 from ..cloudy.stardust import get_star, get_targets
 from ..utils import instantiate_console, load_config, my_progress
+
+# stop yt from spamming the terminal
+yt.set_log_level("critical")
+ytcfg["yt", "suppress_stream_logging"] = True
 
 
 def save_cube(
@@ -34,9 +39,18 @@ def save_cube(
     ds: Dataset = yt.load(snapshot)
     radius = ds.quan(side_length, "kpc")
     centre = ds.arr(star_position, "unitary")
-    dims = (resolution,) * 3
 
-    grid = ds.arbitrary_grid(centre - radius, centre + radius, dims=dims)
+    # figure out the requested resolution
+    default_width = (ds.domain_width / ds.domain_dimensions).to("kpc")[0]
+    requested_width = 2 * radius / resolution
+
+    # amr halves cell size so level L = default_width / 2**L
+    # therefore for requested width, L = log2(default_width / requested_width)
+    requested_level = int(np.log2(default_width / requested_width))
+    voxel = default_width / ds.refine_by**requested_level
+    n_cells = int(np.ceil(2 * radius / voxel))
+    grid = ds.covering_grid(requested_level, left_edge=centre - radius, dims=(n_cells,) * 3)
+
     grid.get_data([("gas", "H_nuclei_density"), ("gas", "El_number_density")])
 
     h_dens = grid["gas", "H_nuclei_density"].to("cm**-3").d

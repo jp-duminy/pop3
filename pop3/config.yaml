@@ -22,9 +22,9 @@ cloudy:
 
     targets:  # put "all" in the list to use all ages for that star
       POP3-144:
-        [0.5]
+        [0.5, 1.878, 3.75]
       POP3-379:
-        [0.5]
+        [0.5, 1.878, 3.75]
     n_side: 8  # n_rays = 12 * n_side**2
     ray_length_kpc: 7.0  # make longer than necessary since not all rays stop at equal distances
     use_first_star: False  # only uses first listed age of first appearing star (for testing)
