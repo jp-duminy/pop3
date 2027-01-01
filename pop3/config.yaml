@@ -23,6 +23,8 @@ cloudy:
     targets:  # put "all" in the list to use all ages for that star
       POP3-144:
         [0.5, 1.878, 3.75]
+      POP3-240:
+        [0.5, 1.878, 3.75]
       POP3-379:
         [0.5, 1.878, 3.75]
     n_side: 8  # n_rays = 12 * n_side**2
@@ -84,11 +86,13 @@ plots:
   post_death: 125.0  # Myr
 
   # for napari cubes
-  boxsize_kpc: 10
+  napari_frame_dir: ~/mphys/napari/frames
+  boxsize_kpc: 15
   resolution: 512
-  save_box_gif: false  
-  interactive_view: true
-  frame_delay_ms: 20.0
+  save_box_gif: true  
+  interactive_view: false
+  add_hii_region: false
+  frame_delay_ms: 40.0  # above 40.0 gifs get laggy
   angular_resolution_deg: 1.0
 
 

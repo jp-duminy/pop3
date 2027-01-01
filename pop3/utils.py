@@ -214,12 +214,14 @@ class PlotConfig:
     proj_dir: Path
     frame_dir: Path
     napari_dir: Path
+    napari_frame_dir: Path
     axis: str = "x"
     framerate: int = 60
     frame_width: float = 1.5  # kpc
     post_death: float = 125.0  # Myr
     boxsize_kpc: float = 5.0
     resolution: int = 512
+    add_hii_region: bool = False
     save_box_gif: bool = False
     interactive_view: bool = True
     frame_delay_ms: float = 25.0
