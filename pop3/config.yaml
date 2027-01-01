@@ -82,6 +82,13 @@ plots:
   framerate: 60
   frame_width: 1.5  # kpc
   post_death: 125.0  # Myr
-  boxsize_kpc: 10  # for napari cubes
+
+  # for napari cubes
+  boxsize_kpc: 10
   resolution: 512
+  save_box_gif: false  
+  interactive_view: true
+  frame_delay_ms: 20.0
+  angular_resolution_deg: 1.0
+
 
