@@ -29,6 +29,7 @@ ytcfg["yt", "suppress_stream_logging"] = True
 def save_cube(
     snapshot: Path,
     star_position: np.ndarray,
+    label: str,
     side_length: float,
     output_path: Path,
     resolution: int = 256,
@@ -57,7 +58,7 @@ def save_cube(
     efrac = grid["gas", "El_number_density"].to("cm**-3").d / h_dens
 
     np.savez_compressed(
-        output_path, h_dens=h_dens.astype(np.float32), efrac=efrac.astype(np.float32), voxel_kpc=float(voxel)
+        output_path, h_dens=h_dens.astype(np.float32), efrac=efrac.astype(np.float32), voxel_kpc=voxel.d, label=label
     )
 
 
@@ -69,14 +70,15 @@ if __name__ == "__main__":
     targets = get_targets(config=config.cloudy, ledger=ledger, console=console)
     side_length = config.plots.boxsize_kpc / 2
 
-    tasks: list[tuple[Path, np.ndarray, float, Path, int]] = []
+    tasks: list[tuple[Path, np.ndarray, str, float, Path, int]] = []
 
     for star, ages in targets.items():
         for age in ages:
-            pos, _, matched_age, snapshot = get_star(ledger=ledger, star_name=star, star_age_myr=age)
+            pos, redshift, matched_age, snapshot = get_star(ledger=ledger, star_name=star, star_age_myr=age)
             snap_path = config.cloudy.misc.snap_dir / snapshot / snapshot
             output_path = config.plots.napari_dir / f"{star}_{matched_age:.3f}Myr_napari.npz"
-            tasks.append((snap_path, pos, side_length, output_path, config.plots.resolution))
+            label = f"{star} ({matched_age:.2f} Myr, z = {redshift:.3f})"
+            tasks.append((snap_path, pos, label, side_length, output_path, config.plots.resolution))
 
     with MPIPoolExecutor() as executor, my_progress(console) as progress:
         task_id = progress.add_task("Making datacubes", total=len(tasks))
