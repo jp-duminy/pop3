@@ -369,7 +369,7 @@ def render_frames(
     )  # list turns it into an iterator so results arrive before assembling the film
 
 
-def assemble_film(frame_dir: Path, output_path: Path, framerate: int) -> None:
+def assemble_film(frame_dir: Path, output_path: Path, framerate: int, width: int = 1280) -> None:
     """
     Assemble the frames together into a film as per Britton's recommended command.
     """
@@ -383,8 +383,10 @@ def assemble_film(frame_dir: Path, output_path: Path, framerate: int) -> None:
             str(frame_dir / "frame_%04d.png"),
             "-vcodec",
             "libx264",
+            "-crf",
+            "16",
             "-vf",
-            "scale=1280:-2,format=yuv420p",
+            f"scale={width}:-2,format=yuv420p",
             str(output_path),
         ],
         check=True,

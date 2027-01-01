@@ -7,6 +7,7 @@ This runs on my laptop so the visualisation packages are not module level.
 """
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -75,41 +76,27 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer
 
 
 def write_mp4(
-    save_path: Path,
-    frame_dir: Path,
-    viewer: napari.Viewer,
-    resolution_deg: float = 1.0,
-    frame_delay_ms: float = 0.25,
+    save_path: Path, frame_dir: Path, viewer: napari.Viewer, n_frames: int, framerate: int, frame_maker: Callable
 ) -> None:
     """
-    Uses the `Viewer` object to create a gif of the datacube by taking screenshots at the angular resolution specified
-    by `resolution_deg`, then stitching them together with delay `frame_delay_ms`.
+    Uses the `Viewer` object to create an mp4 of the datacube by taking screenshots, saving them to `frame_dir`, then
+    stitching the frames into the mp4 with Britton's ffmpeg function.
     """
-    import imageio.v3 as iio
-
-    viewer.canvas.grid.enabled = True
-    viewer.canvas.grid.shape = (1, 2)
 
     console = instantiate_console()
     console.log("Creating mp4.")
-
-    n_frames = int(360.0 / resolution_deg)  # for reasons which should have been obvious to me, this needs to be an int
-    framerate = int(1.0e3 / frame_delay_ms)
-    viewer.scene.camera.zoom *= 0.5  # zoom out from default
-    angles = np.linspace(0.0, 360.0, n_frames, endpoint=False)
 
     # burn in screenshot
     get_qapp().processEvents()
     viewer.screenshot()
 
-    for idx, angle in enumerate(angles):
-        # the axis of rotation is z so x makes it spin and y makes it tumble
-        viewer.scene.camera.angles = (angle, 0, 90)
-        screenshot = viewer.screenshot()
+    for idx in range(n_frames):
+        frame_maker(idx)
+        screenshot = viewer.screenshot(size=(1280, 2560))
         frame = screenshot[:, :, :3]  # only store rgb layers no opacity
         iio.imwrite(frame_dir / f"frame_{idx:04d}.png", frame)
 
-    assemble_film(frame_dir=frame_dir, output_path=save_path, framerate=framerate)
+    assemble_film(frame_dir=frame_dir, output_path=save_path, framerate=framerate, width=2560)
     console.log(f"Successfully wrote mp4 to {save_path}.")
 
     # cleanup dir
@@ -122,13 +109,63 @@ def write_mp4(
     viewer.reset_view()
 
 
+def make_spinny(
+    viewer: napari.Viewer,
+    save_path: Path,
+    frame_dir: Path,
+    framerate: int,
+    resolution_deg: float = 1.0,
+) -> None:
+    """
+    Makes a .mp4 of separate-frame spinning boxes. They do spin in the same direction and I think when they
+    don't this is genuinely an optical illusion.
+    """
+    # multipanel
+    viewer.canvas.grid.enabled = True
+    viewer.canvas.grid.shape = (1, 2)
+
+    viewer.scene.camera.zoom *= 0.5  # zoom out from default
+
+    n_frames = int(360.0 / resolution_deg)  # for reasons which should have been obvious to me, this needs to be an int
+    angles = np.linspace(0.0, 360.0, n_frames, endpoint=False)
+
+    # putting the helper function in here is easiest
+    # the axis of rotation is z so x makes it spin and y makes it tumble
+    def set_frame(idx: int) -> None:
+        viewer.scene.camera.angles = (angles[idx], 0, 90)
+
+    write_mp4(
+        save_path=save_path,
+        frame_dir=frame_dir,
+        viewer=viewer,
+        n_frames=n_frames,
+        framerate=framerate,
+        frame_maker=set_frame,
+    )
+
+
+def make_slicy(
+    viewer: napari.Viewer,
+    save_path: Path,
+    frame_dir: Path,
+    framerate: int,
+    n_frames: int,
+    start_kpc: float,
+    stop_kpc: float = 0.0,
+    layer_name: str = "Electron Fraction",
+) -> None:
+    pass
+
+
 if __name__ == "__main__":
+    import imageio.v3 as iio
     import napari
     from napari.qt import get_qapp
 
     config = load_config()
     console = instantiate_console()
     boxsize_kpc = config.plots.boxsize_kpc
+    framerate = int(1.0e3 / config.plots.frame_delay_ms)
 
     # quick parser
     parser = argparse.ArgumentParser(prog="napari launcher")
@@ -143,12 +180,12 @@ if __name__ == "__main__":
     save_path = cube_path.with_suffix(".mp4")
 
     if config.plots.save_box_gif:
-        write_mp4(
+        make_spinny(
             save_path=save_path,
             frame_dir=frame_dir,
             viewer=viewer,
             resolution_deg=config.plots.angular_resolution_deg,
-            frame_delay_ms=config.plots.frame_delay_ms,
+            framerate=framerate,
         )
 
     if config.plots.interactive_view:
