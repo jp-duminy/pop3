@@ -13,6 +13,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter
 
 from ..utils import instantiate_console, load_config
+from .create_star_film import assemble_film
 
 
 def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer:
@@ -73,8 +74,9 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer
     return viewer
 
 
-def write_gif(
+def write_mp4(
     save_path: Path,
+    frame_dir: Path,
     viewer: napari.Viewer,
     resolution_deg: float = 1.0,
     frame_delay_ms: float = 0.25,
@@ -91,24 +93,31 @@ def write_gif(
     viewer.canvas.grid.shape = shape
 
     console = instantiate_console()
-    console.log("Creating gif.")
+    console.log("Creating mp4.")
 
     n_frames = int(360.0 / resolution_deg)  # for reasons which should have been obvious to me, this needs to be an int
+    framerate = int(1.0e3 / frame_delay_ms)
     viewer.scene.camera.zoom *= 0.5  # zoom out from default
-    angles = np.linspace(0.0, 360.0, n_frames)
-    frames = []
+    angles = np.linspace(0.0, 360.0, n_frames, endpoint=False)
+
+    # burn in screenshot
     get_qapp().processEvents()
     viewer.screenshot()
 
-    for angle in angles:
+    for idx, angle in enumerate(angles):
         # the axis of rotation is z so x makes it spin and y makes it tumble
         viewer.scene.camera.angles = (angle, 0, 90)
         screenshot = viewer.screenshot()
-        frames.append(screenshot[:, :, :3])  # only store rgb layers no opacity
+        frame = screenshot[:, :, :3]  # only store rgb layers no opacity
+        iio.imwrite(frame_dir / f"frame_{idx:04d}.png", frame)
 
-    sequence = np.stack(frames)
-    iio.imwrite(save_path, sequence, duration=frame_delay_ms, loop=0)
-    console.log(f"Successfully wrote gif to {save_path}.")
+    assemble_film(frame_dir=frame_dir, output_path=save_path, framerate=framerate)
+    console.log(f"Successfully wrote mp4 to {save_path}.")
+
+    # cleanup dir
+    for frame in frame_dir.glob("*.png"):
+        frame.unlink()
+    console.log("Tidied frame directory.")
 
     # reset for interactive viewing
     viewer.canvas.grid.enabled = False
@@ -126,16 +135,19 @@ if __name__ == "__main__":
     # quick parser
     parser = argparse.ArgumentParser(prog="napari launcher")
     parser.add_argument("cube_path", type=Path)
+    cube_path: Path = parser.parse_args().cube_path
 
-    viewer = setup_viewer(parser.parse_args().cube_path, add_hii_region=config.plots.add_hii_region)
+    viewer = setup_viewer(cube_path, add_hii_region=config.plots.add_hii_region)
 
     frame_dir = config.plots.napari_frame_dir
     if not frame_dir.exists():
         frame_dir.mkdir()
+    save_path = cube_path.with_suffix(".mp4")
 
     if config.plots.save_box_gif:
-        write_gif(
-            save_path=Path("spinning_box.gif"),
+        write_mp4(
+            save_path=save_path,
+            frame_dir=frame_dir,
             viewer=viewer,
             resolution_deg=config.plots.angular_resolution_deg,
             frame_delay_ms=config.plots.frame_delay_ms,
