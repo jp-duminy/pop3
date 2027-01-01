@@ -80,7 +80,6 @@ def write_mp4(
     viewer: napari.Viewer,
     resolution_deg: float = 1.0,
     frame_delay_ms: float = 0.25,
-    add_hii_region: bool = False,
 ) -> None:
     """
     Uses the `Viewer` object to create a gif of the datacube by taking screenshots at the angular resolution specified
@@ -89,8 +88,7 @@ def write_mp4(
     import imageio.v3 as iio
 
     viewer.canvas.grid.enabled = True
-    shape = (1, 3) if add_hii_region else (1, 2)
-    viewer.canvas.grid.shape = shape
+    viewer.canvas.grid.shape = (1, 2)
 
     console = instantiate_console()
     console.log("Creating mp4.")
@@ -151,7 +149,6 @@ if __name__ == "__main__":
             viewer=viewer,
             resolution_deg=config.plots.angular_resolution_deg,
             frame_delay_ms=config.plots.frame_delay_ms,
-            add_hii_region=config.plots.add_hii_region,
         )
 
     if config.plots.interactive_view:
