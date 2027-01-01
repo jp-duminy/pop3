@@ -7,6 +7,7 @@ This runs on my laptop so the visualisation packages are not module level.
 """
 
 import argparse
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,7 +32,7 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer
 
     # translate by half the boxsize in voxels along each axis so star is at centre (this works)
     offset = -voxel_kpc * (log_h_dens.shape[0] - 1) / 2
-    placement = {"scale": (voxel_kpc,) * 3, "translate": (offset,) * 3}
+    placement = {"scale": (voxel_kpc,) * 3, "translate": (offset,) * 3, "units": ("kpc",) * 3}
 
     # set font before making viewer for the label (changes GUI too funnily)
     app = get_qapp()
@@ -65,12 +66,21 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer
             **placement,
         )
 
+    # title
     label = viewer.canvas.overlays.text
     label.text = star_label
     label.position = "top_center"
     label.font_size = 20
     label.color = "white"
     label.visible = True
+
+    # scale bar
+    scale_bar = viewer.canvas.overlays.scale_bar
+    scale_bar.visible = True
+    scale_bar.gridded = False
+    scale_bar.length = 1.0
+    scale_bar.font_size = 16
+    scale_bar.position = "bottom_center"
 
     return viewer
 
@@ -126,6 +136,8 @@ def make_spinny(
     viewer.canvas.grid.enabled = True
     viewer.canvas.grid.shape = (1, 2)
 
+    viewer.canvas.overlays.scale_bar.visible = False  # goes on top so turn this off
+
     n_frames = int(360.0 / resolution_deg)  # for reasons which should have been obvious to me, this needs to be an int
     angles = np.linspace(0.0, 360.0, n_frames, endpoint=False)
 
@@ -165,6 +177,8 @@ def make_slicy(
     depths = np.linspace(-half_width + 0.5, half_width - 0.5, n_frames) / voxel_kpc + centre
 
     # set up IMAX camera crew
+    viewer.canvas.overlays.text.visible = False  # goes on bottom so turn this off
+    viewer.canvas.overlays.scale_bar.visible = True  # vice versa for the scale
     viewer.canvas.grid.enabled = True
     viewer.canvas.grid.shape = (1, 2)
     viewer.scene.camera.angles = (0, 0, 90)
@@ -193,6 +207,33 @@ def make_slicy(
         layer.depiction = "volume"
 
 
+# TODO: think about stacking spinny cubes from different ages
+def stack_mp4s(spinny_path: Path, slicy_path: Path, output_path: Path) -> None:
+    """
+    Stacks the spinny (top) and slicy (bottom).
+    """
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-stream_loop",  # slicy is twice the length of spinny so loop spinny twice
+            str(1),
+            "-i",
+            str(spinny_path),
+            "-i",
+            str(slicy_path),
+            "-filter_complex",
+            "[0:v][1:v]vstack=inputs=2:shortest=1,format=yuv420p",
+            "-vcodec",
+            "libx264",
+            "-crf",
+            "16",
+            str(output_path),
+        ],
+        check=True,
+    )
+
+
 if __name__ == "__main__":
     import imageio.v3 as iio
     import napari
@@ -219,20 +260,29 @@ if __name__ == "__main__":
         framerate = int(1.0e3 / config.plots.frame_delay_ms)
         n_frames = int(360.0 / config.plots.angular_resolution_deg)
 
+        spinny_path = config.plots.napari_frame_dir / f"{cube_path.stem}_spinny.mp4"
         make_spinny(
             viewer=viewer,
-            save_path=config.plots.napari_frame_dir / f"{cube_path.stem}_spinny.mp4",
+            save_path=spinny_path,
             frame_dir=frame_dir,
             framerate=framerate,
             resolution_deg=config.plots.angular_resolution_deg,
         )
         start = -(boxsize_kpc / 2) + 0.5
+
+        slicy_path = config.plots.napari_frame_dir / f"{cube_path.stem}_slicy.mp4"
         make_slicy(
             viewer=viewer,
-            save_path=config.plots.napari_frame_dir / f"{cube_path.stem}_slicy.mp4",
+            save_path=slicy_path,
             frame_dir=frame_dir,
             framerate=framerate,
             n_frames=n_frames * 2,
+        )
+
+        stack_mp4s(
+            spinny_path=spinny_path,
+            slicy_path=slicy_path,
+            output_path=config.plots.napari_frame_dir / f"{cube_path.stem}_stacked.mp4",
         )
 
     if config.plots.interactive_view:
