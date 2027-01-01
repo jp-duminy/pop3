@@ -56,7 +56,9 @@ def save_cube(
     h_dens = grid["gas", "H_nuclei_density"].to("cm**-3").d
     efrac = grid["gas", "El_number_density"].to("cm**-3").d / h_dens
 
-    np.savez_compressed(output_path, h_dens=h_dens.astype(np.float32), efrac=efrac.astype(np.float32))
+    np.savez_compressed(
+        output_path, h_dens=h_dens.astype(np.float32), efrac=efrac.astype(np.float32), voxel_kpc=float(voxel)
+    )
 
 
 if __name__ == "__main__":
