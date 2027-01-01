@@ -69,6 +69,7 @@ if __name__ == "__main__":
 
     targets = get_targets(config=config.cloudy, ledger=ledger, console=console)
     side_length = config.plots.boxsize_kpc / 2
+    console.log(f"Side length: {side_length:.2f} kpc")
 
     tasks: list[tuple[Path, np.ndarray, str, float, Path, int]] = []
 
