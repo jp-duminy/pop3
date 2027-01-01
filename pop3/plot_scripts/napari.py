@@ -90,6 +90,8 @@ def write_mp4(
     get_qapp().processEvents()
     viewer.screenshot()
 
+    viewer.scene.camera.zoom *= 0.5  # zoom out from default
+
     for idx in range(n_frames):
         frame_maker(idx)
         screenshot = viewer.screenshot(size=(1280, 2560))
@@ -124,8 +126,6 @@ def make_spinny(
     viewer.canvas.grid.enabled = True
     viewer.canvas.grid.shape = (1, 2)
 
-    viewer.scene.camera.zoom *= 0.5  # zoom out from default
-
     n_frames = int(360.0 / resolution_deg)  # for reasons which should have been obvious to me, this needs to be an int
     angles = np.linspace(0.0, 360.0, n_frames, endpoint=False)
 
@@ -150,11 +150,47 @@ def make_slicy(
     frame_dir: Path,
     framerate: int,
     n_frames: int,
-    start_kpc: float,
-    stop_kpc: float = 0.0,
-    layer_name: str = "Electron Fraction",
 ) -> None:
-    pass
+    """
+    Makes an mp4 like the marathon acid trip sequence in 2001 space odyssey which sweeps through plane
+    slices of the datacube.
+    """
+    layers = [viewer.layers["log n(H) [cm**-3]"], viewer.layers["Electron Fraction"]]
+    n_cells = layers[0].data.shape[0]
+    voxel_kpc = layers[0].scale[0]
+
+    # geometry
+    half_width = n_cells * voxel_kpc / 2
+    centre = (n_cells - 1) / 2
+    depths = np.linspace(-half_width + 0.5, half_width - 0.5, n_frames) / voxel_kpc + centre
+
+    # set up IMAX camera crew
+    viewer.canvas.grid.enabled = True
+    viewer.canvas.grid.shape = (1, 2)
+    viewer.scene.camera.angles = (0, 0, 90)
+    viewer.scene.camera.center = (0, 0, 0)
+
+    for layer in layers:
+        layer.depiction = "plane"
+        layer.plane.normal = (0, 1, 0)
+        layer.plane.thickness = 1
+
+    def set_frame(idx: int) -> None:
+        for layer in layers:
+            layer.plane.position = (centre, depths[idx], centre)
+
+    write_mp4(
+        save_path=save_path,
+        frame_dir=frame_dir,
+        viewer=viewer,
+        n_frames=n_frames,
+        framerate=framerate,
+        frame_maker=set_frame,
+    )
+
+    # reset for interactive
+    for layer in layers:
+        layer.depiction = "volume"
 
 
 if __name__ == "__main__":
@@ -180,12 +216,23 @@ if __name__ == "__main__":
     save_path = cube_path.with_suffix(".mp4")
 
     if config.plots.save_box_gif:
+        framerate = int(1.0e3 / config.plots.frame_delay_ms)
+        n_frames = int(360.0 / config.plots.angular_resolution_deg)
+
         make_spinny(
-            save_path=save_path,
-            frame_dir=frame_dir,
             viewer=viewer,
-            resolution_deg=config.plots.angular_resolution_deg,
+            save_path=config.plots.napari_frame_dir / f"{cube_path.stem}_spinny.mp4",
+            frame_dir=frame_dir,
             framerate=framerate,
+            resolution_deg=config.plots.angular_resolution_deg,
+        )
+        start = -(boxsize_kpc / 2) + 0.5
+        make_slicy(
+            viewer=viewer,
+            save_path=config.plots.napari_frame_dir / f"{cube_path.stem}_slicy.mp4",
+            frame_dir=frame_dir,
+            framerate=framerate,
+            n_frames=n_frames * 2,
         )
 
     if config.plots.interactive_view:
