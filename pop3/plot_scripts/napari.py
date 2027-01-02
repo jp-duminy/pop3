@@ -6,24 +6,43 @@ This runs on my laptop so the visualisation packages are not module level.
 
 """
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+    from matplotlib.image import AxesImage
+
 import argparse
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+import matplotlib
 import numpy as np
+from matplotlib import font_manager
+from matplotlib import pyplot as plt
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import Normalize
 from scipy.ndimage import gaussian_filter
 
 from ..utils import instantiate_console, load_config
 from .create_star_film import assemble_film
 
+# mpl hassle
 NAMES: dict[str, str] = {
-    "efrac": "n(e⁻) / n(H)",
-    "h_dens": "log₁₀ n(H) [cm⁻³]",  # r strs don't work so have to use unicode labels
+    "efrac": r"$n_{\rm e^{-}} / n_{\rm H}$",
+    "h_dens": r"$\log_{10}\, n_{\rm H}$ [cm$^{-3}$]",
 }
+MPLSTYLE = Path.home() / "classic.mplstyle"
+FONT_DIR = Path("/home/jpduminy/.local/share/fonts/hershey/")
+for path in FONT_DIR.glob("*.ttf"):
+    font_manager.fontManager.addfont(path)
+style = matplotlib.rc_params_from_file(MPLSTYLE, use_default_template=False)
+FONTS = {key: value for key, value in style.items() if key.startswith(("font.", "mathtext.")) or "weight" in key}
 
 
-def setup_viewer(cube_path: Path, add_hii_region: bool = False, add_labels: bool = True) -> napari.Viewer:
+def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer:
     """
     Sets up and returns a `Viewer` object from the .npz file. If the HII region is added, uses a gaussian
     filter to blur the HII region efrac boundary (0.01) into a visualisation resembling the stromgrenesque
@@ -39,12 +58,6 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False, add_labels: bool
     offset = -voxel_kpc * (log_h_dens.shape[0] - 1) / 2
     # add units for napari's WCS
     placement = {"scale": (voxel_kpc,) * 3, "translate": (offset,) * 3, "units": ("kpc",) * 3}
-
-    # set font before making viewer for the label (changes GUI too funnily)
-    app = get_qapp()
-    font = app.font()
-    font.setFamily("AVHershey Duplex")
-    app.setFont(font)
 
     # if this is very laggy check the GPU env variables (llvmpipe means the cpu is taking over)
     viewer = napari.Viewer(ndisplay=3)
@@ -72,16 +85,61 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False, add_labels: bool
             **placement,
         )
 
-    if add_labels:
-        add_annotations(
-            viewer=viewer,
-            star_label=star_label,
-            scale_bar_length=5.0,
-            major_fontsize=30,
-            minor_fontsize=22,
-        )
+    # store this on the viewer
+    title = viewer.canvas.overlays.text
+    title.text = star_label
 
     return viewer
+
+
+def build_figure(
+    layers: list, star_label: str, boxsize_kpc: float, scale_bar_kpc: float = 5.0
+) -> tuple[Figure, list[AxesImage]]:
+    """
+    Converts the napari view into an mpl figure. Returns the `Figure` object and a list of the
+    layers in mpl form. Don't use the classic mplstyle for this one because it will add aesthetics
+    for a static figure like tick markers onto the cubes.
+    """
+    # setup figure
+    figsize = tuple(number / 200 for number in [2560, 960])  # pix to in
+    fig, axes = plt.subplots(1, len(layers), figsize=figsize, facecolor="black", layout="constrained")
+    # have to go into the lower API to narrow the figure for the scale bar
+    fig.get_layout_engine().set(
+        rect=(0.04, 0, 0.96, 1), w_pad=0.1, h_pad=0.1, wspace=0.05
+    )  # but still leave some padding for the powerpoint
+    fig.suptitle(star_label, color="white", fontsize=20)
+
+    diagonal = boxsize_kpc / np.sqrt(2)  # for spinny
+    images = []
+
+    for ax, layer in zip(axes, layers, strict=True):
+        ax: Axes
+        # put in a figure with nothing in x/y but 3 rgb channels
+        images.append(ax.imshow(np.zeros(shape=(1, 1, 3)), extent=(-diagonal, diagonal) * 2))
+        ax.set_ylim(-boxsize_kpc / 2, boxsize_kpc / 2)
+        ax.set_axis_off()
+        ax.set_title(layer.name, color="white", fontsize=16, y=-0.07, va="top")  # move title below figure
+
+        mappable = ScalarMappable(Normalize(*layer.contrast_limits), cmap=layer.colormap.name)
+        cbar = fig.colorbar(mappable, cax=ax.inset_axes([1.04, 0, 0.03, 1]))
+
+        # ticks only for the colourbar
+        cbar.ax.tick_params(colors="white", which="both")
+        cbar.outline.set_edgecolor("white")
+
+    # manually put the scale bar on
+    x = -1.04 * diagonal
+    (bar,) = axes[0].plot([x, x], [-scale_bar_kpc / 2, scale_bar_kpc / 2], color="white", lw=2.5, clip_on=False)
+    text = axes[0].text(
+        1.03 * x, 0, f"{scale_bar_kpc:.0f} kpc", color="white", fontsize=14, rotation=90, ha="right", va="center"
+    )
+
+    # stop mpl from blowing these up
+    axes[0].set_xlim(-diagonal, diagonal)
+    for artist in (bar, text):
+        artist.set_in_layout(False)
+
+    return fig, images
 
 
 def write_mp4(
@@ -98,14 +156,28 @@ def write_mp4(
     # burn in screenshot
     get_qapp().processEvents()
     viewer.screenshot()
+    star_label = viewer.canvas.overlays.text.text
 
-    viewer.scene.camera.zoom *= 0.5  # zoom out from default
+    n_panels = viewer.canvas.grid.shape[1]
+    panel_px = 1000
+    viewer.scene.camera.zoom = panel_px / (np.sqrt(2) * boxsize_kpc)
+    layers = [viewer.layers[NAMES["h_dens"]], viewer.layers[NAMES["efrac"]]]
 
-    for idx in range(n_frames):
-        frame_maker(idx)
-        screenshot = viewer.screenshot(size=(1280, 2560))
-        frame = screenshot[:, :, :3]  # only store rgb layers no opacity
-        iio.imwrite(frame_dir / f"frame_{idx:04d}.png", frame)
+    # HACK: get the hershey fonts
+    style = matplotlib.rc_params_from_file(MPLSTYLE, use_default_template=False)
+    fonts = {key: value for key, value in style.items() if key.startswith(("font.", "mathtext.")) or "weight" in key}
+
+    with plt.rc_context(fonts):
+        fig, image_handles = build_figure(layers, star_label, boxsize_kpc)
+
+        for idx in range(n_frames):
+            frame_maker(idx)
+            frame = viewer.screenshot(size=(panel_px, n_panels * panel_px))[:, :, :3]
+            for handle, panel in zip(image_handles, np.hsplit(frame, n_panels), strict=True):
+                handle.set_data(panel)
+            fig.savefig(frame_dir / f"frame_{idx:04d}.png", facecolor="black", dpi=200)
+
+    plt.close(fig)
 
     assemble_film(frame_dir=frame_dir, output_path=save_path, framerate=framerate, width=2560)
     console.log(f"Successfully wrote mp4 to {save_path}.")
@@ -134,8 +206,6 @@ def make_spinny(
     # multipanel
     viewer.canvas.grid.enabled = True
     viewer.canvas.grid.shape = (1, 2)
-
-    viewer.canvas.overlays.scale_bar.visible = True  # goes on top so turn this off
 
     n_frames = int(360.0 / resolution_deg)  # for reasons which should have been obvious to me, this needs to be an int
     angles = np.linspace(0.0, 360.0, n_frames, endpoint=False)
@@ -176,8 +246,6 @@ def make_slicy(
     depths = np.linspace(-half_width + 0.5, half_width - 0.5, n_frames) / voxel_kpc + centre
 
     # set up IMAX camera crew
-    viewer.canvas.overlays.text.visible = False  # goes on bottom so turn this off
-    viewer.canvas.overlays.scale_bar.visible = False  # vice versa for the scale
     viewer.canvas.grid.enabled = True
     viewer.canvas.grid.shape = (1, 2)
     viewer.scene.camera.angles = (0, 0, 90)
@@ -233,57 +301,7 @@ def stack_mp4s(spinny_path: Path, slicy_path: Path, output_path: Path) -> None:
     )
 
 
-def add_annotations(
-    viewer: napari.Viewer,
-    star_label: str,
-    scale_bar_length: float = 5.0,
-    major_fontsize: int = 32,
-    minor_fontsize: int = 24,
-) -> None:
-    """
-    Adds all the necessary annotations to a `Viewer` object.
-
-    # NOTE: the default font sizes come out quite small with the large canvas (2560) I'm working on so this ups
-    them into the high 20s/low 30s (guessing).
-    """
-    # add title bar
-    title = viewer.canvas.overlays.text
-    title.text = star_label
-    title.position = "top_center"
-    title.font_size = major_fontsize
-    title.color = "white"
-    title.visible = True
-
-    # scale bar: napari can't do a vertical bar so goes on the bottom of each panel
-    # trying to do mplesque axes is a pain
-    scale_bar = viewer.canvas.overlays.scale_bar
-    scale_bar.gridded = True  # apply to each panel
-    scale_bar.length = scale_bar_length
-    scale_bar.font_size = minor_fontsize
-    scale_bar.position = "bottom_center"
-    scale_bar.visible = False
-
-    # colourbars
-    for name in NAMES.values():  # NOTE: loop like this otherwise when adding the HII region overlay it bugs out
-        layer = viewer.layers[name]
-        cbar = layer.colorbar
-        cbar.position = "middle_right"
-        cbar.size = (30, 600)  # x, y
-        cbar.font_size = minor_fontsize
-        cbar.visible = True
-
-    # subtitles
-    for name in NAMES.values():
-        layer = viewer.layers[name]
-        subtitle = layer.name_overlay
-        subtitle.position = "bottom_center"
-        subtitle.font_size = minor_fontsize
-        subtitle.color = "white"
-        subtitle.visible = True
-
-
 if __name__ == "__main__":
-    import imageio.v3 as iio
     import napari
     from napari.qt import get_qapp
 
