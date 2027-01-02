@@ -89,6 +89,7 @@ plots:
   napari_frame_dir: ~/mphys/napari/frames
   boxsize_kpc: 15
   resolution: 512
+  add_labels: true
   save_box_gif: true  
   interactive_view: false
   add_hii_region: false

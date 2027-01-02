@@ -17,8 +17,13 @@ from scipy.ndimage import gaussian_filter
 from ..utils import instantiate_console, load_config
 from .create_star_film import assemble_film
 
+NAMES: dict[str, str] = {
+    "efrac": "n(e⁻) / n(H)",
+    "h_dens": "log₁₀ n(H) [cm⁻³]",  # r strs don't work so have to use unicode labels
+}
 
-def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer:
+
+def setup_viewer(cube_path: Path, add_hii_region: bool = False, add_labels: bool = True) -> napari.Viewer:
     """
     Sets up and returns a `Viewer` object from the .npz file. If the HII region is added, uses a gaussian
     filter to blur the HII region efrac boundary (0.01) into a visualisation resembling the stromgrenesque
@@ -32,6 +37,7 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer
 
     # translate by half the boxsize in voxels along each axis so star is at centre (this works)
     offset = -voxel_kpc * (log_h_dens.shape[0] - 1) / 2
+    # add units for napari's WCS
     placement = {"scale": (voxel_kpc,) * 3, "translate": (offset,) * 3, "units": ("kpc",) * 3}
 
     # set font before making viewer for the label (changes GUI too funnily)
@@ -42,10 +48,10 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer
 
     # if this is very laggy check the GPU env variables (llvmpipe means the cpu is taking over)
     viewer = napari.Viewer(ndisplay=3)
-    viewer.add_image(log_h_dens, name="log n(H) [cm**-3]", rendering="mip", colormap="magma", **placement)
+    viewer.add_image(log_h_dens, name=NAMES["h_dens"], rendering="mip", colormap="magma", **placement)
     viewer.add_image(
         efrac,
-        name="Electron Fraction",
+        name=NAMES["efrac"],
         rendering="mip",
         colormap="turbo",
         **placement,
@@ -66,21 +72,14 @@ def setup_viewer(cube_path: Path, add_hii_region: bool = False) -> napari.Viewer
             **placement,
         )
 
-    # title
-    label = viewer.canvas.overlays.text
-    label.text = star_label
-    label.position = "top_center"
-    label.font_size = 20
-    label.color = "white"
-    label.visible = True
-
-    # scale bar
-    scale_bar = viewer.canvas.overlays.scale_bar
-    scale_bar.visible = True
-    scale_bar.gridded = False
-    scale_bar.length = 1.0
-    scale_bar.font_size = 16
-    scale_bar.position = "bottom_center"
+    if add_labels:
+        add_annotations(
+            viewer=viewer,
+            star_label=star_label,
+            scale_bar_length=5.0,
+            major_fontsize=30,
+            minor_fontsize=22,
+        )
 
     return viewer
 
@@ -136,7 +135,7 @@ def make_spinny(
     viewer.canvas.grid.enabled = True
     viewer.canvas.grid.shape = (1, 2)
 
-    viewer.canvas.overlays.scale_bar.visible = False  # goes on top so turn this off
+    viewer.canvas.overlays.scale_bar.visible = True  # goes on top so turn this off
 
     n_frames = int(360.0 / resolution_deg)  # for reasons which should have been obvious to me, this needs to be an int
     angles = np.linspace(0.0, 360.0, n_frames, endpoint=False)
@@ -167,7 +166,7 @@ def make_slicy(
     Makes an mp4 like the marathon acid trip sequence in 2001 space odyssey which sweeps through plane
     slices of the datacube.
     """
-    layers = [viewer.layers["log n(H) [cm**-3]"], viewer.layers["Electron Fraction"]]
+    layers = [viewer.layers[NAMES["h_dens"]], viewer.layers[NAMES["efrac"]]]
     n_cells = layers[0].data.shape[0]
     voxel_kpc = layers[0].scale[0]
 
@@ -178,7 +177,7 @@ def make_slicy(
 
     # set up IMAX camera crew
     viewer.canvas.overlays.text.visible = False  # goes on bottom so turn this off
-    viewer.canvas.overlays.scale_bar.visible = True  # vice versa for the scale
+    viewer.canvas.overlays.scale_bar.visible = False  # vice versa for the scale
     viewer.canvas.grid.enabled = True
     viewer.canvas.grid.shape = (1, 2)
     viewer.scene.camera.angles = (0, 0, 90)
@@ -232,6 +231,55 @@ def stack_mp4s(spinny_path: Path, slicy_path: Path, output_path: Path) -> None:
         ],
         check=True,
     )
+
+
+def add_annotations(
+    viewer: napari.Viewer,
+    star_label: str,
+    scale_bar_length: float = 5.0,
+    major_fontsize: int = 32,
+    minor_fontsize: int = 24,
+) -> None:
+    """
+    Adds all the necessary annotations to a `Viewer` object.
+
+    # NOTE: the default font sizes come out quite small with the large canvas (2560) I'm working on so this ups
+    them into the high 20s/low 30s (guessing).
+    """
+    # add title bar
+    title = viewer.canvas.overlays.text
+    title.text = star_label
+    title.position = "top_center"
+    title.font_size = major_fontsize
+    title.color = "white"
+    title.visible = True
+
+    # scale bar: napari can't do a vertical bar so goes on the bottom of each panel
+    # trying to do mplesque axes is a pain
+    scale_bar = viewer.canvas.overlays.scale_bar
+    scale_bar.gridded = True  # apply to each panel
+    scale_bar.length = scale_bar_length
+    scale_bar.font_size = minor_fontsize
+    scale_bar.position = "bottom_center"
+    scale_bar.visible = False
+
+    # colourbars
+    for name in NAMES.values():  # NOTE: loop like this otherwise when adding the HII region overlay it bugs out
+        layer = viewer.layers[name]
+        cbar = layer.colorbar
+        cbar.position = "middle_right"
+        cbar.size = (30, 600)  # x, y
+        cbar.font_size = minor_fontsize
+        cbar.visible = True
+
+    # subtitles
+    for name in NAMES.values():
+        layer = viewer.layers[name]
+        subtitle = layer.name_overlay
+        subtitle.position = "bottom_center"
+        subtitle.font_size = minor_fontsize
+        subtitle.color = "white"
+        subtitle.visible = True
 
 
 if __name__ == "__main__":
