@@ -20,6 +20,7 @@ from yt.config import ytcfg
 
 from ..cloudy.stardust import get_star, get_targets
 from ..utils import instantiate_console, load_config, my_progress
+from .pop3_ledger import add_metallicity3
 
 # stop yt from spamming the terminal
 yt.set_log_level("critical")
@@ -38,6 +39,7 @@ def save_cube(
     Centres on the star in the snapshot and saves the cube to disc.
     """
     ds: Dataset = yt.load(snapshot)
+    add_metallicity3(ds)
     radius = ds.quan(side_length, "kpc")
     centre = ds.arr(star_position, "unitary")
 
@@ -52,13 +54,19 @@ def save_cube(
     n_cells = int(np.ceil(2 * radius / voxel))
     grid = ds.covering_grid(requested_level, left_edge=centre - radius, dims=(n_cells,) * 3)
 
-    grid.get_data([("gas", "H_nuclei_density"), ("gas", "El_number_density")])
+    grid.get_data([("gas", "H_nuclei_density"), ("gas", "El_number_density"), ("gas", "metallicity3")])
 
     h_dens = grid["gas", "H_nuclei_density"].to("cm**-3").d
     efrac = grid["gas", "El_number_density"].to("cm**-3").d / h_dens
+    metallicity = grid["gas", "metallicity3"].to("Zsun").d
 
     np.savez_compressed(
-        output_path, h_dens=h_dens.astype(np.float32), efrac=efrac.astype(np.float32), voxel_kpc=voxel.d, label=label
+        output_path,
+        h_dens=h_dens.astype(np.float32),
+        efrac=efrac.astype(np.float32),
+        metallicity=metallicity.astype(np.float32),
+        voxel_kpc=voxel.d,
+        label=label,
     )
 
 
